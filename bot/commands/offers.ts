@@ -1,9 +1,6 @@
 import { type ChatInputCommandInteraction, MessageFlags } from "discord.js";
-import {
-  COMPONENT_TYPES,
-  IS_COMPONENTS_V2,
-  normalizeEpicCheckoutLink,
-} from "@/lib/builder/shared";
+import { COMPONENT_TYPES, IS_COMPONENTS_V2 } from "@/lib/builder/shared";
+import { InvalidLinkError, parseCheckoutLink } from "../services/checkoutLink";
 import { logger } from "../logger";
 import { canManageSettings } from "../services/discordService";
 import {
@@ -11,7 +8,7 @@ import {
   getCandidateGames,
 } from "../services/offerService";
 import type { OfferSchedulerService } from "../services/schedulerService";
-import type { BotCredentials } from "../state";
+import type { BotCredentials, PostedMessageRef } from "../state";
 import {
   getGuildLastCheckoutLink,
   getGuildPostedMessages,
@@ -152,7 +149,7 @@ export async function handleOffersCommand(
         .getString("checkout_link")
         ?.trim();
       const checkoutLink = rawCheckoutLink
-        ? normalizeEpicCheckoutLink(rawCheckoutLink)
+        ? parseCheckoutLink(rawCheckoutLink)
         : "";
 
       if (checkoutLink) {
@@ -271,10 +268,53 @@ export async function handleOffersCommand(
         return;
       }
 
+      const messageId = interaction.options.getString("message-id");
+      const channel = interaction.options.getChannel("channel");
+      let targets: PostedMessageRef[] | undefined;
+      if (messageId || channel) {
+        const guild = interaction.guild;
+        if (!guild || (messageId && !/^\d{17,20}$/.test(messageId))) {
+          await interaction.editReply(
+            "Use a valid Discord message ID in this server.",
+          );
+          return;
+        }
+        const tracked = getGuildPostedMessages(guildId);
+        if (messageId) {
+          const known = tracked.find((ref) => ref.messageId === messageId);
+          const settings = getGuildSettings(guildId);
+          const channelId =
+            channel?.id ??
+            known?.channelId ??
+            settings.announcementChannelId ??
+            interaction.channelId;
+          targets = [
+            {
+              messageId,
+              channelId,
+              isMobile:
+                known?.isMobile ??
+                channelId === settings.mobileAnnouncementChannelId,
+            },
+          ];
+        } else {
+          targets = tracked.filter((ref) => ref.channelId === channel?.id);
+        }
+        if (
+          !targets.length ||
+          !(await guild.channels.fetch(targets[0].channelId))
+        ) {
+          await interaction.editReply(
+            "No matching announcement channel found in this server.",
+          );
+          return;
+        }
+      }
+
       const checkoutLink = clear
         ? ""
         : rawLink
-          ? normalizeEpicCheckoutLink(rawLink)
+          ? parseCheckoutLink(rawLink)
           : "";
 
       const prevOfferIds = getGuildPostedOfferIds(guildId);
@@ -289,6 +329,7 @@ export async function handleOffersCommand(
         offers,
         checkoutLink,
         guildId,
+        targets,
       );
 
       if (result.success) {
@@ -301,7 +342,8 @@ export async function handleOffersCommand(
         );
       }
     } catch (error) {
-      logger.error("Error in /offers edit-link:", error);
+      if (!(error instanceof InvalidLinkError))
+        logger.error("Error in /offers edit-link:", error);
       await interaction.editReply(
         `Failed to edit checkout link: ${error instanceof Error ? error.message : String(error)}`,
       );

@@ -83,6 +83,7 @@ type Game = {
 };
 
 type EgFreeSettings = {
+  editingCheckout?: boolean;
   selectedGames: { [key: string]: boolean };
   embedContent: string;
   embedContentMobile: string;

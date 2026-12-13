@@ -22,7 +22,6 @@ function buildDesktopComponentsV2Card(
   game: GameItem,
   settings: EgFreeSettings,
   normalizedCheckoutLink: string,
-  selectedCurrentGames: GameItem[],
 ): Record<string, unknown> {
   const isCurrent = game.promotions.promotionalOffers.length > 0;
   const dateInfo = isCurrent
@@ -44,11 +43,7 @@ function buildDesktopComponentsV2Card(
   const resolveClaimHref = (): string | null => {
     if (!settings.includeClaimGame) return null;
     if (isMysteryGame(game)) {
-      if (
-        normalizedCheckoutLink &&
-        selectedCurrentGames.length === 1 &&
-        selectedCurrentGames[0].id === game.id
-      ) {
+      if (normalizedCheckoutLink) {
         return normalizedCheckoutLink;
       }
       return null;
@@ -60,12 +55,7 @@ function buildDesktopComponentsV2Card(
           if (!isValidPageSlug || !pageSlug) return null;
           return `https://store.epicgames.com/${linkPrefix}${pageSlug}`;
         }
-        if (
-          settings.includeCheckout &&
-          normalizedCheckoutLink &&
-          selectedCurrentGames.length === 1 &&
-          selectedCurrentGames[0].id === game.id
-        ) {
+        if (settings.includeCheckout && normalizedCheckoutLink) {
           return normalizedCheckoutLink;
         }
         return checkoutUrl;
@@ -163,11 +153,12 @@ function buildDesktopComponentsV2Card(
 function buildMobileComponentsV2Card(
   game: MobileGame,
   settings: EgFreeSettings,
+  customLink: string,
 ): Record<string, unknown> {
   const iosUrl = epicMobileProductPageUrl(game.iosOffer?.pageSlug);
   const androidUrl = epicMobileProductPageUrl(game.androidOffer?.pageSlug);
   const isCombined = Boolean(game.iosOffer && game.androidOffer);
-  const checkoutUrl = getMobileCheckoutUrl(game);
+  const checkoutUrl = customLink || getMobileCheckoutUrl(game);
   const endDate = game.promoEndDate ? new Date(game.promoEndDate) : null;
   const priceFormatted = formatMobileGamePrice(game);
 
@@ -289,7 +280,9 @@ export function buildComponentsV2MessagePayload(
 ): object {
   const {
     selectedGames,
-    selectedCurrentGames,
+    inlineCheckoutGame,
+    showCheckout,
+    claimAll,
     selectedMobileGames,
     bulkCheckoutUrl,
     normalizedCheckoutLink,
@@ -310,37 +303,22 @@ export function buildComponentsV2MessagePayload(
       buildDesktopComponentsV2Card(
         game,
         settings,
-        normalizedCheckoutLink,
-        selectedCurrentGames,
+        game === inlineCheckoutGame ? normalizedCheckoutLink : "",
       ),
     );
   }
 
   for (const game of selectedMobileGames) {
-    components.push(buildMobileComponentsV2Card(game, settings));
+    components.push(
+      buildMobileComponentsV2Card(
+        game,
+        settings,
+        game === inlineCheckoutGame ? normalizedCheckoutLink : "",
+      ),
+    );
   }
 
-  const claimablePCGamesCount = selectedCurrentGames.filter(
-    (g) => !isMysteryGame(g) && g.namespace && g.id,
-  ).length;
-  const claimableMobileOffersCount = selectedMobileGames.reduce(
-    (acc, mg) => acc + (mg.iosOffer || mg.androidOffer ? 1 : 0),
-    0,
-  );
-  const totalSelectedGames =
-    selectedCurrentGames.length + selectedMobileGames.length;
-  const totalClaimable = claimablePCGamesCount + claimableMobileOffersCount;
-  const hasMysteryPC = selectedCurrentGames.some(isMysteryGame);
-  const shouldShowCheckoutButton =
-    settings.includeCheckout &&
-    (bulkCheckoutUrl || normalizedCheckoutLink) &&
-    (((totalClaimable > 0 || Boolean(normalizedCheckoutLink)) &&
-      totalSelectedGames > 1) ||
-      (totalSelectedGames === 1 &&
-        Boolean(normalizedCheckoutLink) &&
-        (hasMysteryPC || !settings.includeClaimGame)));
-
-  if (shouldShowCheckoutButton) {
+  if (showCheckout) {
     const checkoutHref = normalizedCheckoutLink || bulkCheckoutUrl;
     if (checkoutHref) {
       components.push({
@@ -349,8 +327,7 @@ export function buildComponentsV2MessagePayload(
           {
             type: COMPONENT_TYPES.BUTTON,
             style: COMPONENT_TYPES.BUTTON_LINK,
-            label:
-              totalSelectedGames > 1 ? "🎁 Claim All Games" : "🎁 Claim Game",
+            label: claimAll ? "🎁 Claim All Games" : "🎁 Claim Game",
             url: checkoutHref,
           },
         ],

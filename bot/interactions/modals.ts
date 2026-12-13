@@ -1,5 +1,5 @@
 import { MessageFlags, type ModalSubmitInteraction } from "discord.js";
-import { normalizeEpicCheckoutLink } from "@/lib/builder/shared";
+import { InvalidLinkError, parseCheckoutLink } from "../services/checkoutLink";
 import {
   canManageSettings,
   sendInteractionResponse,
@@ -45,7 +45,17 @@ export async function handleModalSubmitInteraction(
     const rawLink = interaction.fields
       .getTextInputValue("input_checkout_url")
       .trim();
-    const checkoutLink = rawLink ? normalizeEpicCheckoutLink(rawLink) : "";
+    let checkoutLink: string;
+    try {
+      checkoutLink = rawLink ? parseCheckoutLink(rawLink) : "";
+    } catch (error) {
+      if (!(error instanceof InvalidLinkError)) throw error;
+      await interaction.reply({
+        content: error.message,
+        flags: MessageFlags.Ephemeral,
+      });
+      return;
+    }
 
     setPendingCheckoutLink(guildId, checkoutLink);
 
@@ -102,7 +112,17 @@ export async function handleModalSubmitInteraction(
     const rawLink = interaction.fields
       .getTextInputValue("input_post_checkout_url")
       .trim();
-    const checkoutLink = rawLink ? normalizeEpicCheckoutLink(rawLink) : "";
+    let checkoutLink: string;
+    try {
+      checkoutLink = rawLink ? parseCheckoutLink(rawLink) : "";
+    } catch (error) {
+      if (!(error instanceof InvalidLinkError)) throw error;
+      await interaction.reply({
+        content: error.message,
+        flags: MessageFlags.Ephemeral,
+      });
+      return;
+    }
 
     await interaction.deferReply({ flags: MessageFlags.Ephemeral });
 

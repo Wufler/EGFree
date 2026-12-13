@@ -221,6 +221,7 @@ export function generateOfferPayloads(
     onlyNew?: boolean;
     selectedGameIds?: string[];
     checkoutLink?: string;
+    editingCheckout?: boolean;
   } = {},
 ): {
   desktopPayload?: Record<string, unknown>;
@@ -274,6 +275,7 @@ export function generateOfferPayloads(
   const shouldSplit = isMobileEnabled && settings.splitDesktopMobile;
   const baseSettings: EgFreeSettings = {
     selectedGames,
+    editingCheckout: options.editingCheckout,
     embedContent: settings.mentionRoleId ? `<@&${settings.mentionRoleId}>` : "",
     embedContentMobile: mobileRole ? `<@&${mobileRole}>` : "",
     splitDesktopMobile: shouldSplit,

@@ -1,6 +1,7 @@
 import {
   type AutocompleteInteraction,
   type ChatInputCommandInteraction,
+  ChannelType,
   type Client,
   PermissionFlagsBits,
   REST,
@@ -76,9 +77,7 @@ export function getSlashCommands() {
       .addSubcommand((sub) =>
         sub
           .setName("edit-link")
-          .setDescription(
-            "Edit the Claim All checkout link for already-posted announcements",
-          )
+          .setDescription("Edit the checkout link on posted announcements")
           .addStringOption((option) =>
             option
               .setName("link")
@@ -86,6 +85,24 @@ export function getSlashCommands() {
                 "New Epic Games checkout link (e.g. for mystery games)",
               )
               .setRequired(false),
+          )
+          .addStringOption((option) =>
+            option
+              .setName("message-id")
+              .setDescription("Edit only this announcement message ID")
+              .setMinLength(17)
+              .setMaxLength(20),
+          )
+          .addChannelOption((option) =>
+            option
+              .setName("channel")
+              .setDescription(
+                "Channel containing the message, or limit tracked edits to this channel",
+              )
+              .addChannelTypes(
+                ChannelType.GuildText,
+                ChannelType.GuildAnnouncement,
+              ),
           )
           .addBooleanOption((option) =>
             option

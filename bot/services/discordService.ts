@@ -12,6 +12,7 @@ import {
 import { logger } from "../logger";
 import { getGuildSettings } from "../state";
 import type { DiscordV2Payload } from "../types";
+import { InvalidLinkError, validateButtonUrls } from "./checkoutLink";
 
 export function canManageSettings(interaction: Interaction): boolean {
   if (!interaction.guild) return true;
@@ -120,6 +121,7 @@ export async function editDiscordPayload(
   messageId: string,
   rawPayload: Record<string, unknown>,
 ): Promise<boolean> {
+  validateButtonUrls(rawPayload.components);
   const response = await fetch(
     `https://discord.com/api/v10/channels/${channelId}/messages/${messageId}`,
     {
@@ -134,6 +136,11 @@ export async function editDiscordPayload(
 
   if (!response.ok) {
     const errorText = await response.text();
+    if (response.status === 400 && errorText.includes("URL_TYPE_INVALID_URL")) {
+      throw new InvalidLinkError(
+        "Discord rejected a URL in the announcement. Check the checkout link or clear it and try again.",
+      );
+    }
     logger.error(
       `Discord API error editing message ${messageId} (${response.status}): ${errorText}`,
     );

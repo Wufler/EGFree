@@ -1,8 +1,8 @@
 import {
+  type FetchedOffers,
   fetchCurrentOffers,
   generateOfferPayloads,
   getCandidateGames,
-  type FetchedOffers,
 } from "./services/offerService";
 import { loadBotState } from "./state";
 import { buildConfirmationPayload } from "./ui/confirmationPrompt";

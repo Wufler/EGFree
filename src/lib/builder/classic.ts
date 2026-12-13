@@ -20,7 +20,9 @@ export function buildClassicEmbedPayload(
 ): object {
   const {
     selectedGames,
-    selectedCurrentGames,
+    inlineCheckoutGame,
+    showCheckout,
+    claimAll,
     selectedMobileGames,
     bulkCheckoutUrl,
     normalizedCheckoutLink,
@@ -78,8 +80,7 @@ export function buildClassicEmbedPayload(
           if (
             settings.includeCheckout &&
             normalizedCheckoutLink &&
-            selectedCurrentGames.length === 1 &&
-            selectedCurrentGames[0].id === game.id
+            game === inlineCheckoutGame
           ) {
             return `[${getClaimText()}](${normalizedCheckoutLink})`;
           }
@@ -97,8 +98,7 @@ export function buildClassicEmbedPayload(
       isMystery &&
       settings.includeClaimGame &&
       normalizedCheckoutLink &&
-      selectedCurrentGames.length === 1 &&
-      selectedCurrentGames[0].id === game.id
+      game === inlineCheckoutGame
         ? `[${getClaimText()}](${normalizedCheckoutLink})`
         : "";
     const description = isMystery
@@ -132,7 +132,10 @@ export function buildClassicEmbedPayload(
     const isCombined = Boolean(game.iosOffer && game.androidOffer);
     const iosUrl = epicMobileProductPageUrl(game.iosOffer?.pageSlug);
     const androidUrl = epicMobileProductPageUrl(game.androidOffer?.pageSlug);
-    const mobileCheckoutUrl = getMobileCheckoutUrl(game);
+    const mobileCheckoutUrl =
+      game === inlineCheckoutGame
+        ? normalizedCheckoutLink
+        : getMobileCheckoutUrl(game);
     const priceFormatted = formatMobileGamePrice(game);
     const descriptionParts: string[] = [];
     if (mobileCheckoutUrl && settings.includeClaimGame) {
@@ -171,32 +174,12 @@ export function buildClassicEmbedPayload(
     });
   }
 
-  const claimablePCGamesCount = selectedCurrentGames.filter(
-    (g) => !isMysteryGame(g) && g.namespace && g.id,
-  ).length;
-  const claimableMobileOffersCount = selectedMobileGames.reduce(
-    (acc, mg) => acc + (mg.iosOffer || mg.androidOffer ? 1 : 0),
-    0,
-  );
-  const totalSelectedGames =
-    selectedCurrentGames.length + selectedMobileGames.length;
-  const totalClaimable = claimablePCGamesCount + claimableMobileOffersCount;
-  const hasMysteryPC = selectedCurrentGames.some(isMysteryGame);
-  const shouldShowCheckoutEmbed =
-    settings.includeCheckout &&
-    (bulkCheckoutUrl || normalizedCheckoutLink) &&
-    (((totalClaimable > 0 || Boolean(normalizedCheckoutLink)) &&
-      totalSelectedGames > 1) ||
-      (totalSelectedGames === 1 &&
-        Boolean(normalizedCheckoutLink) &&
-        (hasMysteryPC || !settings.includeClaimGame)));
-
-  if (shouldShowCheckoutEmbed) {
+  if (showCheckout) {
     embeds.push({
       color: parseInt(settings.embedColor.replace("#", ""), 16),
       title: "🛒 Checkout Link",
       description: normalizedCheckoutLink
-        ? `[${totalSelectedGames > 1 ? "Claim All Games" : "Claim Game"}](${normalizedCheckoutLink})`
+        ? `[${claimAll ? "Claim All Games" : "Claim Game"}](${normalizedCheckoutLink})`
         : bulkCheckoutUrl
           ? `[Claim All Games](${bulkCheckoutUrl})`
           : "No claimable games available",

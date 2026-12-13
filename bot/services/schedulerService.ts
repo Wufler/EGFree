@@ -13,6 +13,7 @@ import {
   saveBotState,
 } from "../state";
 import { sendConfirmationPrompt } from "../ui/confirmationPrompt";
+import { InvalidLinkError } from "./checkoutLink";
 import { dispatchDiscordPayload, editDiscordPayload } from "./discordService";
 import {
   type FetchedOffers,
@@ -36,14 +37,13 @@ export function getDropWindow(now: Date = new Date()): {
   // and the one-off drops at 15:00 UTC (desktop) and approximately 16:01 UTC (mobile)
   // the regular drops at 16:00 UTC (desktop) and approximately 17:01 UTC (mobile)
   const inWindow =
-    isThursday && currentMinutes >= 14 * 60 + 58 && currentMinutes <= 17 * 60 + 20;
+    isThursday &&
+    currentMinutes >= 14 * 60 + 58 &&
+    currentMinutes <= 17 * 60 + 20;
 
   const nextDrop = new Date(now);
   let daysUntilThursday = (4 - dayOfWeek + 7) % 7;
-  if (
-    daysUntilThursday === 0 &&
-    currentMinutes > 17 * 60 + 20
-  ) {
+  if (daysUntilThursday === 0 && currentMinutes > 17 * 60 + 20) {
     daysUntilThursday = 7;
   }
   nextDrop.setUTCDate(now.getUTCDate() + daysUntilThursday);
@@ -62,7 +62,7 @@ export class OfferSchedulerService {
   constructor(
     private client: Client,
     private credentials: BotCredentials,
-  ) { }
+  ) {}
 
   public start(): void {
     if (this.pollIntervalHandle) {
@@ -256,9 +256,10 @@ export class OfferSchedulerService {
     offers: FetchedOffers,
     checkoutLink: string,
     guildId?: string | null,
+    targets?: PostedMessageRef[],
   ): Promise<{ success: boolean; updatedCount: number; error?: string }> {
     const s = getGuildSettings(guildId);
-    const postedRefs = getGuildPostedMessages(guildId);
+    const postedRefs = targets ?? getGuildPostedMessages(guildId);
 
     if (postedRefs.length === 0) {
       return {
@@ -276,9 +277,10 @@ export class OfferSchedulerService {
         generateOfferPayloads(
           offers,
           { ...s, splitDesktopMobile: shouldSplit },
-          { checkoutLink },
+          { checkoutLink, editingCheckout: true },
         );
 
+      let linkError: string | undefined;
       let updatedCount = 0;
       const validRefs: PostedMessageRef[] = [];
 
@@ -301,6 +303,7 @@ export class OfferSchedulerService {
             updatedCount++;
             validRefs.push(ref);
           } catch (err) {
+            if (err instanceof InvalidLinkError) linkError = err.message;
             logger.warn(
               `Failed to edit message ${ref.messageId} in channel ${ref.channelId}:`,
               err,
@@ -309,6 +312,14 @@ export class OfferSchedulerService {
         }
       }
 
+      if (linkError)
+        return {
+          success: false,
+          updatedCount,
+          error: updatedCount
+            ? `Updated ${updatedCount} of ${postedRefs.length} messages. ${linkError}`
+            : linkError,
+        };
       if (updatedCount === 0) {
         return {
           success: false,
@@ -318,7 +329,7 @@ export class OfferSchedulerService {
         };
       }
 
-      recordGuildPostedMessages(guildId, validRefs, checkoutLink);
+      if (!targets) recordGuildPostedMessages(guildId, validRefs, checkoutLink);
       return { success: true, updatedCount };
     } catch (error) {
       logger.error("Failed to edit broadcasted offers:", error);

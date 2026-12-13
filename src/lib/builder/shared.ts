@@ -23,6 +23,9 @@ export type PayloadBuildContext = {
   mysteryGames: boolean;
   bulkCheckoutUrl: string | null;
   normalizedCheckoutLink: string;
+  inlineCheckoutGame?: GameItem | MobileGame;
+  showCheckout: boolean;
+  claimAll: boolean;
 };
 
 export type GameLinkMeta = {
@@ -169,6 +172,35 @@ export function buildPayloadContext(
     selectedMobileGames,
   );
 
+  const normalizedCheckoutLink = normalizeEpicCheckoutLink(checkoutLink);
+  const editing = settings.editingCheckout && normalizedCheckoutLink;
+  const total = selectedCurrentGames.length + selectedMobileGames.length;
+  const offerCount = new Set(
+    new URLSearchParams(normalizedCheckoutLink.split("?")[1]?.split("#")[0])
+      .getAll("offers")
+      .filter(Boolean),
+  ).size;
+  const claimAll = editing ? offerCount >= 2 : total > 1;
+  const inlineCheckoutGame = editing
+    ? claimAll
+      ? undefined
+      : (selectedCurrentGames[0] ?? selectedMobileGames[0])
+    : selectedCurrentGames.length === 1
+      ? selectedCurrentGames[0]
+      : undefined;
+  const showCheckout =
+    settings.includeCheckout &&
+    (editing
+      ? claimAll
+      : Boolean(
+          (bulkCheckoutUrl || normalizedCheckoutLink) &&
+            (total > 1 ||
+              (total === 1 &&
+                normalizedCheckoutLink &&
+                (selectedCurrentGames.some(isMysteryGame) ||
+                  !settings.includeClaimGame))),
+        ));
+
   return {
     effectiveGames,
     selectedGames,
@@ -176,7 +208,10 @@ export function buildPayloadContext(
     selectedMobileGames,
     mysteryGames,
     bulkCheckoutUrl,
-    normalizedCheckoutLink: normalizeEpicCheckoutLink(checkoutLink),
+    normalizedCheckoutLink,
+    inlineCheckoutGame,
+    showCheckout,
+    claimAll,
   };
 }
 
