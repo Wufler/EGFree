@@ -334,7 +334,7 @@ export async function handleOffersCommand(
 
       if (result.success) {
         await interaction.editReply(
-          `✅ Successfully updated **${result.updatedCount}** announcement message(s)${checkoutLink ? ` with checkout link: \`${checkoutLink}\`` : " to remove custom checkout link"}.`,
+          `✅ Successfully updated **${result.updatedCount}** announcement message(s)${checkoutLink ? ` with checkout link: \`${checkoutLink}\`` : " to remove custom checkout link"}`,
         );
       } else {
         await interaction.editReply(
