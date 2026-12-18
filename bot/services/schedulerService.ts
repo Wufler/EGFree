@@ -22,6 +22,14 @@ import {
   toMobileGame,
 } from "./offerService";
 
+const DROP_HOUR_UTC = 16;
+
+function dailyCheckDue(now: Date, lastCheckMs: number): boolean {
+  const checkTime = new Date(now);
+  checkTime.setUTCHours(DROP_HOUR_UTC, 1, 0, 0);
+  return now >= checkTime && lastCheckMs < checkTime.getTime();
+}
+
 export function getDropWindow(now: Date = new Date()): {
   inWindow: boolean;
   nextDropDate: Date;
@@ -47,7 +55,7 @@ export function getDropWindow(now: Date = new Date()): {
     daysUntilThursday = 7;
   }
   nextDrop.setUTCDate(now.getUTCDate() + daysUntilThursday);
-  nextDrop.setUTCHours(16, 0, 0, 0);
+  nextDrop.setUTCHours(DROP_HOUR_UTC, 0, 0, 0);
 
   const description = inWindow
     ? "**Active Offer Window** (Checking every minute for new offers)"
@@ -70,7 +78,7 @@ export class OfferSchedulerService {
     }
 
     logger.info(
-      `Offer scheduler started. Active on Thursdays 14:58-17:20 UTC (1m checks) + 24h idle checks.`,
+      `Offer scheduler started. Active on Thursdays 14:58-17:20 UTC (1m checks) + daily checks at 16:01 UTC.`,
     );
 
     setTimeout(() => this.runOfferCheck(), 5000);
@@ -82,12 +90,11 @@ export class OfferSchedulerService {
       const lastCheckMs = state.lastCheckTimestamp
         ? new Date(state.lastCheckTimestamp).getTime()
         : 0;
-      const timeSinceLastCheckMinutes =
-        (Date.now() - lastCheckMs) / (60 * 1000);
-
-      const thresholdMinutes = inWindow ? 1 : 1440;
-
-      if (timeSinceLastCheckMinutes >= thresholdMinutes) {
+      if (
+        inWindow
+          ? now.getTime() - lastCheckMs >= 60_000
+          : dailyCheckDue(now, lastCheckMs)
+      ) {
         this.runOfferCheck();
       }
     }, 60 * 1000);
@@ -341,7 +348,10 @@ export class OfferSchedulerService {
     }
   }
 
-  public async runOfferCheck(): Promise<void> {
+  public async runOfferCheck(
+    reportGuildId?: string | null,
+  ): Promise<FetchedOffers | undefined> {
+    let report: FetchedOffers | undefined;
     try {
       const now = new Date();
       const { inWindow } = getDropWindow(now);
@@ -368,11 +378,13 @@ export class OfferSchedulerService {
           const prevUpcomingIds = getGuildSeenUpcomingOfferIds(guildId);
 
           const offers = await fetchCurrentOffers(prevOfferIds, {
+            includeUpcoming: guildId === reportGuildId,
             previousUpcomingOfferIds: prevUpcomingIds,
             includeAddOns: s.includeAddOns,
             includeMobile: s.includeMobile !== false,
           });
 
+          if (guildId === reportGuildId) report = offers;
           if (!offers.hasNewOffers) {
             continue;
           }
@@ -424,5 +436,6 @@ export class OfferSchedulerService {
     } catch (error) {
       logger.error("Error during scheduled offer check:", error);
     }
+    return report;
   }
 }

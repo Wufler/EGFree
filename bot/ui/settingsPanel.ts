@@ -468,7 +468,7 @@ export function getSettingsPayload(
       components: [
         {
           type: COMPONENT_TYPES.TEXT_DISPLAY,
-          content: `**Status:** ${windowInfo.description}\n\n**Desktop Drop**: Thursday 16:00 UTC\n**Mobile Drop**: ~Thursday 17:01 UTC\n**Active Window**: Thursday 14:58-17:20 UTC (every 1m)\n**Regular Checks**: Every 24 hours`,
+          content: `**Status:** ${windowInfo.description}\n\n**Desktop Drop**: Thursday 16:00 UTC\n**Mobile Drop**: ~Thursday 17:01 UTC\n**Active Window**: Thursday 14:58-17:20 UTC (every 1m)\n**Regular Checks**: Daily at 16:01 UTC`,
         },
       ],
       accessory: {

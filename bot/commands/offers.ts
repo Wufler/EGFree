@@ -16,7 +16,6 @@ import {
   getGuildSeenUpcomingOfferIds,
   getGuildSettings,
   recordGuildPostedOffers,
-  recordGuildSeenUpcomingOffers,
   setPendingCheckoutLink,
 } from "../state";
 import { sendConfirmationPrompt } from "../ui/confirmationPrompt";
@@ -30,22 +29,28 @@ export async function handleOffersCommand(
   const guildId = interaction.guildId;
 
   if (subcommand === "check") {
+    if (!canManageSettings(interaction)) {
+      await interaction.reply({
+        content:
+          "You need permission to manage bot settings to run this check.",
+        flags: MessageFlags.Ephemeral,
+      });
+      return;
+    }
+
     await interaction.deferReply();
     try {
-      const prevOfferIds = getGuildPostedOfferIds(guildId);
-      const prevUpcomingIds = getGuildSeenUpcomingOfferIds(guildId);
-
       const s = getGuildSettings(guildId);
-      const offers = await fetchCurrentOffers(prevOfferIds, {
-        includeUpcoming: true,
-        previousUpcomingOfferIds: prevUpcomingIds,
-        includeAddOns: s.includeAddOns,
-        includeMobile: s.includeMobile !== false,
-      });
-
-      if (offers.upcomingOfferIds.length > 0) {
-        recordGuildSeenUpcomingOffers(guildId, offers.upcomingOfferIds);
+      const offers = await scheduler.runOfferCheck(guildId);
+      if (!offers) {
+        await interaction.editReply(
+          s.enabled === false
+            ? "Offer checks are disabled for this server."
+            : "Could not retrieve offers for this server.",
+        );
+        return;
       }
+
       const count =
         offers.effectiveGames.currentGames.length +
         offers.activeMobileGames.length +
@@ -113,9 +118,7 @@ export async function handleOffersCommand(
       }
     } catch (error) {
       logger.error("Error in /offers check:", error);
-      await interaction.editReply(
-        "Failed to fetch offers. Please check server logs.",
-      );
+      await interaction.editReply("Failed to run the offer check.");
     }
   } else if (subcommand === "post") {
     if (!canManageSettings(interaction)) {

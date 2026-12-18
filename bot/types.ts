@@ -7,11 +7,7 @@ import type {
 } from "discord.js";
 
 export type SettingsCategory =
-  | "main"
-  | "channels"
-  | "format"
-  | "toggles"
-  | "scheduler";
+  "main" | "channels" | "format" | "toggles" | "scheduler";
 
 export interface DiscordRawComponent {
   type: number;

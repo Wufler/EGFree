@@ -26,7 +26,9 @@ export function getSlashCommands() {
       .addSubcommand((sub) =>
         sub
           .setName("check")
-          .setDescription("Check current and upcoming free Epic Games offers"),
+          .setDescription(
+            "Run the scheduled offer check for all enabled servers",
+          ),
       )
       .addSubcommand((sub) =>
         sub
