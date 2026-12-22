@@ -87,7 +87,7 @@ export function isCurrentlyFree(game: GameItem): boolean {
     game.promotions?.promotionalOffers[0]?.promotionalOffers[0];
   return Boolean(
     currentPromo?.discountSetting?.discountPercentage === 0 &&
-    game.promotions?.promotionalOffers.length > 0,
+      game.promotions?.promotionalOffers.length > 0,
   );
 }
 
@@ -100,7 +100,7 @@ export function isDiscountedGame(game: GameItem): boolean {
     game.promotions?.promotionalOffers[0]?.promotionalOffers[0];
   return Boolean(
     currentPromo?.discountSetting?.discountPercentage > 0 &&
-    game.promotions?.promotionalOffers.length > 0,
+      game.promotions?.promotionalOffers.length > 0,
   );
 }
 
