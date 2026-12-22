@@ -229,81 +229,77 @@ function DesktopHome({
 
   return (
     <>
-      {bulkCheckoutUrl &&
-        totalClaimable > 0 &&
-        isMounted &&
-        !isClaimAllMinimized &&
-        games.currentGames.length + activeMobileGames.length > 1 && (
-          <div className="bg-epic-blue/10 flex flex-col sm:flex-row gap-4 mb-6 sm:items-center justify-between p-5 border border-epic-blue/20 rounded-xl">
-            <div className="flex items-start gap-3 min-w-0">
-              <div className="shrink-0 size-10 rounded-lg bg-epic-blue/15 flex items-center justify-center">
-                <ShoppingCart className="size-5 text-epic-blue" />
-              </div>
-              <div className="min-w-0">
-                <h4 className="font-extrabold text-epic-blue text-sm">
-                  Claim All Free Games ({totalClaimable} available)
-                </h4>
-                <p className="text-xs text-muted-foreground mt-0.5">
-                  You are required to be signed in on the{" "}
-                  <a
-                    href="https://store.epicgames.com/"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="text-epic-blue hover:underline"
-                  >
-                    Epic Games Store
-                  </a>{" "}
-                  before claiming the offers.
-                </p>
-              </div>
+      {bulkCheckoutUrl && isMounted && !isClaimAllMinimized && (
+        <div className="bg-epic-blue/10 flex flex-col sm:flex-row gap-4 mb-6 sm:items-center justify-between p-5 border border-epic-blue/20 rounded-xl">
+          <div className="flex items-start gap-3 min-w-0">
+            <div className="shrink-0 size-10 rounded-lg bg-epic-blue/15 flex items-center justify-center">
+              <ShoppingCart className="size-5 text-epic-blue" />
             </div>
-            <div className="flex items-center gap-2 w-full sm:w-auto">
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => copyToClipboard(bulkCheckoutUrl)}
-                className={`flex-1 sm:flex-initial flex items-center justify-center gap-2 py-4 px-4 transition-all duration-200 ${
-                  copiedUrl === bulkCheckoutUrl
-                    ? "border-green-500 text-green-500 bg-green-500/10"
-                    : ""
-                }`}
-              >
-                {copiedUrl === bulkCheckoutUrl ? (
-                  <>
-                    <Check className="size-4 animate-in zoom-in duration-150" />
-                    <span>Copied!</span>
-                  </>
-                ) : (
-                  <>
-                    <Copy className="size-4" />
-                    <span>Checkout Link</span>
-                  </>
-                )}
-              </Button>
-              <a
-                href={bulkCheckoutUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className={cn(
-                  buttonVariants({ size: "sm" }),
-                  "flex-1 sm:flex-initial flex items-center justify-center gap-2 bg-epic-blue hover:bg-epic-blue/90 text-white dark:text-black font-bold py-4 px-4 transition-all duration-200 hover:scale-[1.02] active:scale-[0.98]",
-                )}
-              >
-                <ExternalLink className="size-4" />
-                <span>Claim All</span>
-              </a>
-              <Button
-                variant="ghost"
-                size="icon"
-                className="h-9 w-9 shrink-0 text-muted-foreground hover:text-foreground rounded-full"
-                onClick={() => onMinimize(true)}
-                title="Minimize to Cart"
-              >
-                <Minimize2 className="size-4" />
-              </Button>
+            <div className="min-w-0">
+              <h4 className="font-extrabold text-epic-blue text-sm">
+                Claim All Free Games ({totalClaimable} available)
+              </h4>
+              <p className="text-xs text-muted-foreground mt-0.5">
+                You are required to be signed in on the{" "}
+                <a
+                  href="https://store.epicgames.com/"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-epic-blue hover:underline"
+                >
+                  Epic Games Store
+                </a>{" "}
+                before claiming the offers.
+              </p>
             </div>
           </div>
-        )}
+          <div className="flex items-center gap-2 w-full sm:w-auto">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => copyToClipboard(bulkCheckoutUrl)}
+              className={`flex-1 sm:flex-initial flex items-center justify-center gap-2 py-4 px-4 transition-all duration-200 ${
+                copiedUrl === bulkCheckoutUrl
+                  ? "border-green-500 text-green-500 bg-green-500/10"
+                  : ""
+              }`}
+            >
+              {copiedUrl === bulkCheckoutUrl ? (
+                <>
+                  <Check className="size-4 animate-in zoom-in duration-150" />
+                  <span>Copied!</span>
+                </>
+              ) : (
+                <>
+                  <Copy className="size-4" />
+                  <span>Checkout Link</span>
+                </>
+              )}
+            </Button>
+            <a
+              href={bulkCheckoutUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className={cn(
+                buttonVariants({ size: "sm" }),
+                "flex-1 sm:flex-initial flex items-center justify-center gap-2 bg-epic-blue hover:bg-epic-blue/90 text-white dark:text-black font-bold py-4 px-4 transition-all duration-200 hover:scale-[1.02] active:scale-[0.98]",
+              )}
+            >
+              <ExternalLink className="size-4" />
+              <span>Claim All</span>
+            </a>
+            <Button
+              variant="ghost"
+              size="icon"
+              className="h-9 w-9 shrink-0 text-muted-foreground hover:text-foreground rounded-full"
+              onClick={() => onMinimize(true)}
+              title="Minimize to Cart"
+            >
+              <Minimize2 className="size-4" />
+            </Button>
+          </div>
+        </div>
+      )}
       <div
         className={
           pairSections
@@ -486,10 +482,6 @@ export default function List({
     }
   };
 
-  const bulkCheckoutUrl = useMemo(() => {
-    return buildBulkCheckoutUrl(effectiveGames.currentGames, activeMobileGames);
-  }, [effectiveGames.currentGames, activeMobileGames]);
-
   const totalClaimable = useMemo(() => {
     return (
       effectiveGames.currentGames.filter((g) => Boolean(getCheckoutUrl(g)))
@@ -500,6 +492,11 @@ export default function List({
       )
     );
   }, [effectiveGames.currentGames, activeMobileGames]);
+
+  const bulkCheckoutUrl =
+    totalClaimable > 1
+      ? buildBulkCheckoutUrl(effectiveGames.currentGames, activeMobileGames)
+      : null;
 
   const copyToClipboard = async (url: string) => {
     try {
@@ -844,7 +841,7 @@ export default function List({
           <div className="flex items-center gap-1 sm:gap-2">
             <Json games={games} mobile={mobile} />
             {/* Minimized Cart Button */}
-            {isClaimAllMinimized && bulkCheckoutUrl && totalClaimable > 0 && (
+            {isClaimAllMinimized && bulkCheckoutUrl && (
               <div className="animate-in fade-in zoom-in duration-300">
                 <Popover>
                   <PopoverTrigger
@@ -869,8 +866,7 @@ export default function List({
                           Games
                         </h4>
                         <p className="text-xs text-muted-foreground mt-0.5">
-                          {totalClaimable} game{totalClaimable > 1 ? "s" : ""}{" "}
-                          available to claim.
+                          {totalClaimable} games available to claim.
                         </p>
                       </div>
                       <div className="flex flex-col gap-2 pt-2 border-t border-muted/50">
