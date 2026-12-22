@@ -27,6 +27,7 @@ import {
   getGuildSeenUpcomingOfferIds,
   getGuildSettings,
   getPendingCheckoutLink,
+  setPendingCheckoutLink,
 } from "../state";
 import type { DiscordRawComponent, DiscordV2Payload } from "../types";
 
@@ -138,15 +139,16 @@ export function buildConfirmationPayload(
       : "*No games selected*";
 
   const selParam = selectedIndices.join(",");
-  const hasMysteryGames = offers.effectiveGames.currentGames.some(
-    (g) => selectedGameIds.includes(g.id) && isMysteryGame(g),
+  const hasUnresolvedGames = offers.effectiveGames.currentGames.some(
+    (g) =>
+      selectedGameIds.includes(g.id) && isMysteryGame(g) && !g.verifiedCheckout,
   );
 
   let linkNote = "";
   if (checkoutLink) {
     linkNote = `\n\n🛒 **Custom Checkout Link:** \`${checkoutLink}\``;
-  } else if (hasMysteryGames) {
-    linkNote = `\n\n⚠️ **Mystery game detected:** Click **Edit Checkout Link** to specify a custom Claim All checkout link.`;
+  } else if (hasUnresolvedGames) {
+    linkNote = `\n\n⚠️ **Checkout unavailable.** Use **Edit Checkout Link** to add a custom link.`;
   }
 
   if (s.useComponentsV2) {
@@ -337,6 +339,19 @@ export function buildConfirmationPayload(
   };
 }
 
+export function reviewDestination(s: {
+  reviewChannelId?: string;
+  announcementChannelId?: string;
+  mobileAnnouncementChannelId?: string;
+}) {
+  const id = s.reviewChannelId;
+  return id &&
+    id !== s.announcementChannelId &&
+    id !== s.mobileAnnouncementChannelId
+    ? id
+    : undefined;
+}
+
 export async function sendConfirmationPrompt(
   client: Client,
   discordToken: string,
@@ -347,8 +362,24 @@ export async function sendConfirmationPrompt(
 ): Promise<void> {
   const guildId = options.guildId;
   const s = getGuildSettings(guildId);
-  const targetChannelId = s.reviewChannelId || s.announcementChannelId;
+  const targetChannelId = reviewDestination(s);
+  if (
+    !targetChannelId &&
+    (!interaction ||
+      s.reviewChannelId ||
+      interaction.channelId === s.announcementChannelId ||
+      interaction.channelId === s.mobileAnnouncementChannelId)
+  ) {
+    const message =
+      "Set a separate review channel in /settings before requesting approval.";
+    if (interaction) {
+      await interaction.editReply(message);
+      return;
+    }
+    throw new Error(message);
+  }
 
+  setPendingCheckoutLink(guildId, options.checkoutLink ?? "");
   const payloadData = buildConfirmationPayload(offers, options);
 
   if (payloadData.isV2 && payloadData.v2Payload) {

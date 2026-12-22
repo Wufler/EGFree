@@ -1,4 +1,5 @@
 import type { Client, TextChannel } from "discord.js";
+import { isMysteryGame } from "@/lib/builder/shared";
 import { getMobileGameKey } from "@/lib/utils";
 import { logger } from "../logger";
 import type { BotCredentials, PostedMessageRef } from "../state";
@@ -12,8 +13,15 @@ import {
   recordGuildPostedOffers,
   saveBotState,
 } from "../state";
-import { sendConfirmationPrompt } from "../ui/confirmationPrompt";
-import { InvalidLinkError } from "./checkoutLink";
+import {
+  reviewDestination,
+  sendConfirmationPrompt,
+} from "../ui/confirmationPrompt";
+import {
+  InvalidLinkError,
+  LookupConfigurationError,
+  verifyMysteryGames,
+} from "./checkoutLink";
 import { dispatchDiscordPayload, editDiscordPayload } from "./discordService";
 import {
   type FetchedOffers,
@@ -24,10 +32,14 @@ import {
 
 const DROP_HOUR_UTC = 16;
 
-function dailyCheckDue(now: Date, lastCheckMs: number): boolean {
+export function dailyCheckDue(now: Date, lastCheckMs: number): boolean {
   const checkTime = new Date(now);
-  checkTime.setUTCHours(DROP_HOUR_UTC, 1, 0, 0);
-  return now >= checkTime && lastCheckMs < checkTime.getTime();
+  checkTime.setUTCHours(DROP_HOUR_UTC, 0, 0, 0);
+  return (
+    now >= checkTime &&
+    (lastCheckMs < checkTime.getTime() ||
+      now.getTime() - checkTime.getTime() <= 600_000)
+  );
 }
 
 export function getDropWindow(now: Date = new Date()): {
@@ -44,27 +56,69 @@ export function getDropWindow(now: Date = new Date()): {
   // Thursday from 14:58 UTC to 17:20 UTC covers the one-off DST-transition
   // and the one-off drops at 15:00 UTC (desktop) and approximately 16:01 UTC (mobile)
   // the regular drops at 16:00 UTC (desktop) and approximately 17:01 UTC (mobile)
+  const dailyWindow = dailyCheckDue(now, now.getTime());
   const inWindow =
-    isThursday &&
-    currentMinutes >= 14 * 60 + 58 &&
-    currentMinutes <= 17 * 60 + 20;
+    dailyWindow ||
+    (isThursday &&
+      currentMinutes >= 14 * 60 + 58 &&
+      currentMinutes <= 17 * 60 + 20);
 
   const nextDrop = new Date(now);
-  let daysUntilThursday = (4 - dayOfWeek + 7) % 7;
-  if (daysUntilThursday === 0 && currentMinutes > 17 * 60 + 20) {
-    daysUntilThursday = 7;
-  }
-  nextDrop.setUTCDate(now.getUTCDate() + daysUntilThursday);
   nextDrop.setUTCHours(DROP_HOUR_UTC, 0, 0, 0);
+  if (nextDrop <= now) nextDrop.setUTCDate(nextDrop.getUTCDate() + 1);
 
-  const description = inWindow
-    ? "**Active Offer Window** (Checking every minute for new offers)"
-    : `**Idle** (Next offer: <t:${Math.floor(nextDrop.getTime() / 1000)}:F>)`;
+  const description = dailyWindow
+    ? "**Daily reveal window** (Checking every 30 seconds)"
+    : inWindow
+      ? "**Active Offer Window** (Checking every minute for new offers)"
+      : `**Idle** (Next daily check: <t:${Math.floor(nextDrop.getTime() / 1000)}:F>)`;
 
   return { inWindow, nextDropDate: nextDrop, description };
 }
 
+export class MysteryRetryWindow {
+  private deadlines = new Map<string | null, number>();
+
+  get pending() {
+    return this.deadlines.size > 0;
+  }
+
+  prune(guilds: (string | null)[]) {
+    for (const id of this.deadlines.keys())
+      if (!guilds.includes(id)) this.clear(id);
+  }
+
+  clear(guild: string | null) {
+    this.deadlines.delete(guild);
+  }
+
+  async check(guild: string | null, games: GameItem[]) {
+    const deadline = this.deadlines.get(guild) ?? Date.now() + 600_000;
+    try {
+      await verifyMysteryGames(games);
+      this.clear(guild);
+      return "ready";
+    } catch (error) {
+      if (error instanceof LookupConfigurationError || Date.now() >= deadline) {
+        this.clear(guild);
+        logger.warn(
+          `[Guild ${guild}] Continuing without a claim link for unresolved mystery games: ${error}`,
+        );
+        return "without-link";
+      }
+      logger.warn(
+        `[Guild ${guild}] Mystery lookup failed, retrying in 30s: ${error}`,
+      );
+      this.deadlines.set(guild, deadline);
+      return "retry";
+    }
+  }
+}
+
 export class OfferSchedulerService {
+  private readonly mystery = new MysteryRetryWindow();
+  private readonly prompted = new Map<string | null, string>();
+  private checking = false;
   private pollIntervalHandle: NodeJS.Timeout | null = null;
 
   constructor(
@@ -78,7 +132,7 @@ export class OfferSchedulerService {
     }
 
     logger.info(
-      `Offer scheduler started. Active on Thursdays 14:58-17:20 UTC (1m checks) + daily checks at 16:01 UTC.`,
+      `Offer scheduler started. Active on Thursdays 14:58-17:20 UTC (1m checks) + daily checks every 30s at 16:00-16:10 UTC.`,
     );
 
     setTimeout(() => this.runOfferCheck(), 5000);
@@ -91,13 +145,13 @@ export class OfferSchedulerService {
         ? new Date(state.lastCheckTimestamp).getTime()
         : 0;
       if (
-        inWindow
-          ? now.getTime() - lastCheckMs >= 60_000
-          : dailyCheckDue(now, lastCheckMs)
+        this.mystery.pending ||
+        dailyCheckDue(now, lastCheckMs) ||
+        (inWindow && now.getTime() - lastCheckMs >= 60_000)
       ) {
-        this.runOfferCheck();
+        void this.runOfferCheck();
       }
-    }, 60 * 1000);
+    }, 30_000);
   }
 
   public async broadcastOffers(
@@ -351,6 +405,8 @@ export class OfferSchedulerService {
   public async runOfferCheck(
     reportGuildId?: string | null,
   ): Promise<FetchedOffers | undefined> {
+    if (this.checking) return;
+    this.checking = true;
     let report: FetchedOffers | undefined;
     try {
       const now = new Date();
@@ -367,10 +423,12 @@ export class OfferSchedulerService {
       const guildList: (string | null)[] =
         guilds.size === 0 ? [null] : Array.from(guilds.keys());
 
+      this.mystery.prune(guildList);
       for (const guildId of guildList) {
         try {
           const s = getGuildSettings(guildId);
           if (s.enabled === false) {
+            this.mystery.clear(guildId);
             continue;
           }
 
@@ -386,6 +444,8 @@ export class OfferSchedulerService {
 
           if (guildId === reportGuildId) report = offers;
           if (!offers.hasNewOffers) {
+            this.mystery.clear(guildId);
+            this.prompted.delete(guildId);
             continue;
           }
 
@@ -393,10 +453,35 @@ export class OfferSchedulerService {
             `${guildId ? `[Guild ${guildId}] ` : ""}New offers found: ${offers.titles.join(", ")}`,
           );
 
+          const key = [...offers.newDesktopIds, ...offers.newMobileIds]
+            .sort()
+            .join(",");
+          if (this.prompted.get(guildId) === key) {
+            this.mystery.clear(guildId);
+            continue;
+          }
+          const games = offers.effectiveGames.currentGames.filter(
+            (game) =>
+              offers.newDesktopIds.includes(game.id) && isMysteryGame(game),
+          );
+          const decision = await this.mystery.check(guildId, games);
+          if (decision === "retry") continue;
+          if (
+            games.length &&
+            (getGuildSettings(guildId).enabled === false ||
+              games.some((game) =>
+                getGuildPostedOfferIds(guildId).includes(game.id),
+              ))
+          )
+            continue;
+
           if (s.requireConfirmation) {
-            logger.info(
-              `${guildId ? `[Guild ${guildId}] ` : ""}Requirement confirmation enabled. Sending prompt to review channel...`,
-            );
+            if (!reviewDestination(s)) {
+              logger.warn(
+                `[Guild ${guildId}] Approval skipped. Configure a separate review channel in /settings. No announcement was sent.`,
+              );
+              continue;
+            }
             await sendConfirmationPrompt(
               this.client,
               this.credentials.discordToken,
@@ -405,6 +490,7 @@ export class OfferSchedulerService {
               offers,
               { guildId },
             );
+            this.prompted.set(guildId, key);
           } else {
             logger.info(
               `${guildId ? `[Guild ${guildId}] ` : ""}Requirement confirmation disabled. Posting directly to announcement channel...`,
@@ -417,7 +503,14 @@ export class OfferSchedulerService {
             if (res.success) {
               recordGuildPostedOffers(
                 guildId,
-                offers.currentOfferIds,
+                [
+                  ...new Set([
+                    ...offers.currentOfferIds,
+                    ...games.flatMap((game) =>
+                      game.verifiedCheckout ? [game.verifiedCheckout.id] : [],
+                    ),
+                  ]),
+                ],
                 offers.upcomingOfferIds,
               );
             } else {
@@ -435,6 +528,8 @@ export class OfferSchedulerService {
       }
     } catch (error) {
       logger.error("Error during scheduled offer check:", error);
+    } finally {
+      this.checking = false;
     }
     return report;
   }

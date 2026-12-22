@@ -11,7 +11,12 @@ import {
   TextInputBuilder,
   TextInputStyle,
 } from "discord.js";
-import { COMPONENT_TYPES, IS_COMPONENTS_V2 } from "@/lib/builder/shared";
+import {
+  COMPONENT_TYPES,
+  IS_COMPONENTS_V2,
+  isMysteryGame,
+} from "@/lib/builder/shared";
+import { verifyMysteryGames } from "../services/checkoutLink";
 import {
   canManageSettings,
   editInteractionResponse,
@@ -83,6 +88,7 @@ export async function handleButtonInteraction(
       includeUpcoming,
       previousUpcomingOfferIds: prevUpcomingIds,
       includeAddOns,
+      includeMobile: s.includeMobile !== false,
     });
 
     const candidateGames = getCandidateGames(offers, {
@@ -115,6 +121,22 @@ export async function handleButtonInteraction(
 
     const pendingCheckoutLink = getPendingCheckoutLink(guildId);
 
+    // Approval refetches the feed, so verify pricing again unless a reviewer supplied a link.
+    if (!pendingCheckoutLink) {
+      const mysteryGames = offers.effectiveGames.currentGames.filter(
+        (game) => selectedGameIds.includes(game.id) && isMysteryGame(game),
+      );
+      try {
+        await verifyMysteryGames(mysteryGames);
+      } catch {
+        // Manual approval still permits posting without a checkout button.
+        await interaction.followUp({
+          content:
+            "Could not verify a free public offer. Posting without an automatic mystery checkout link.",
+          flags: MessageFlags.Ephemeral,
+        });
+      }
+    }
     const result = await scheduler.broadcastOffers(offers, {
       includeUpcoming,
       guildId,
@@ -263,8 +285,7 @@ export async function handleButtonInteraction(
     const includeAddOns = parts[3] || "0";
     const selParam = parts[4] || "";
 
-    const currentLink =
-      getPendingCheckoutLink(guildId) || getGuildLastCheckoutLink(guildId);
+    const currentLink = getPendingCheckoutLink(guildId);
 
     const modal = new ModalBuilder()
       .setCustomId(
@@ -278,7 +299,7 @@ export async function handleButtonInteraction(
       .setStyle(TextInputStyle.Paragraph)
       .setValue(currentLink)
       .setPlaceholder(
-        "https://store.epicgames.com/purchase?offers=1-namespace-offerId-",
+        "https://store.epicgames.com/purchase?offers=1-namespace-offerId--",
       )
       .setRequired(false);
 
@@ -311,7 +332,7 @@ export async function handleButtonInteraction(
       .setStyle(TextInputStyle.Paragraph)
       .setValue(currentLink)
       .setPlaceholder(
-        "https://store.epicgames.com/purchase?offers=1-namespace-offerId-",
+        "https://store.epicgames.com/purchase?offers=1-namespace-offerId--",
       )
       .setRequired(false);
 

@@ -15,6 +15,7 @@ import {
   getGuildPostedOfferIds,
   getGuildSeenUpcomingOfferIds,
   getGuildSettings,
+  getPendingCheckoutLink,
   updateGuildSettings,
 } from "../state";
 import { buildConfirmationPayload } from "../ui/confirmationPrompt";
@@ -56,10 +57,13 @@ export async function handleSelectMenuInteraction(
     const prevOfferIds = getGuildPostedOfferIds(guildId);
     const prevUpcomingIds = getGuildSeenUpcomingOfferIds(guildId);
 
+    await interaction.deferUpdate();
     const offers = await fetchCurrentOffers(prevOfferIds, {
       includeUpcoming,
       previousUpcomingOfferIds: prevUpcomingIds,
       includeAddOns,
+      includeMobile: s.includeMobile !== false,
+      resolveCheckouts: !getPendingCheckoutLink(guildId),
     });
 
     const payloadData = buildConfirmationPayload(offers, {
@@ -70,7 +74,6 @@ export async function handleSelectMenuInteraction(
     });
 
     if (payloadData.isV2 && payloadData.v2Payload) {
-      await interaction.deferUpdate();
       const url = `https://discord.com/api/v10/webhooks/${credentials.clientId}/${interaction.token}/messages/@original`;
       const res = await fetch(url, {
         method: "PATCH",
@@ -84,7 +87,7 @@ export async function handleSelectMenuInteraction(
         logger.error(`Failed to update confirmation prompt: ${res.statusText}`);
       }
     } else if (payloadData.classicPayload) {
-      await interaction.update({
+      await interaction.editReply({
         content: payloadData.classicPayload.content || "",
         embeds: payloadData.classicPayload.embeds,
         components: payloadData.classicPayload.components,

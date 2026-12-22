@@ -1,7 +1,12 @@
 import { type ChatInputCommandInteraction, MessageFlags } from "discord.js";
 import { COMPONENT_TYPES, IS_COMPONENTS_V2 } from "@/lib/builder/shared";
-import { InvalidLinkError, parseCheckoutLink } from "../services/checkoutLink";
 import { logger } from "../logger";
+import {
+  buildCheckoutLink,
+  formatCheckoutLink,
+  InvalidLinkError,
+  parseCheckoutLink,
+} from "../services/checkoutLink";
 import { canManageSettings } from "../services/discordService";
 import {
   fetchCurrentOffers,
@@ -16,7 +21,6 @@ import {
   getGuildSeenUpcomingOfferIds,
   getGuildSettings,
   recordGuildPostedOffers,
-  setPendingCheckoutLink,
 } from "../state";
 import { sendConfirmationPrompt } from "../ui/confirmationPrompt";
 
@@ -155,10 +159,6 @@ export async function handleOffersCommand(
         ? parseCheckoutLink(rawCheckoutLink)
         : "";
 
-      if (checkoutLink) {
-        setPendingCheckoutLink(guildId, checkoutLink);
-      }
-
       const prevOfferIds = getGuildPostedOfferIds(guildId);
       const prevUpcomingIds = getGuildSeenUpcomingOfferIds(guildId);
 
@@ -167,6 +167,7 @@ export async function handleOffersCommand(
         previousUpcomingOfferIds: prevUpcomingIds,
         includeAddOns,
         includeMobile: guildSettings.includeMobile !== false,
+        resolveCheckouts: !checkoutLink,
       });
 
       if (!offers.hasNewOffers && !force && !specificGame) {
@@ -235,7 +236,7 @@ export async function handleOffersCommand(
 
           recordGuildPostedOffers(guildId, postedCurrentIds, postedUpcomingIds);
           await interaction.editReply(
-            `Offers posted successfully to the announcement channel.${checkoutLink ? `\nCheckout link: \`${checkoutLink}\`` : ""}`,
+            `Offers posted successfully to the announcement channel.${checkoutLink ? `\nCheckout link:\n${formatCheckoutLink(checkoutLink)}` : ""}`,
           );
         } else {
           await interaction.editReply(`Failed to post offers: ${result.error}`);
@@ -247,8 +248,12 @@ export async function handleOffersCommand(
         `Failed to process post request: ${error instanceof Error ? error.message : String(error)}`,
       );
     }
-  } else if (subcommand === "edit-link") {
-    if (!canManageSettings(interaction)) {
+  } else if (
+    ["edit-link", "checkout", "view-link", "clear-link"].includes(subcommand)
+  ) {
+    const generate = subcommand === "checkout";
+    const apply = !generate || interaction.options.getBoolean("apply");
+    if (apply && !canManageSettings(interaction)) {
       await interaction.reply({
         content:
           "Access Denied: You need Administrator or Manage Server permissions (or the configured Review Role) to edit checkout links.",
@@ -257,16 +262,29 @@ export async function handleOffersCommand(
       return;
     }
 
-    await interaction.deferReply();
+    await interaction.deferReply(
+      generate ? { flags: MessageFlags.Ephemeral } : {},
+    );
     try {
-      const rawLink = interaction.options.getString("link")?.trim();
-      const clear = interaction.options.getBoolean("clear") || false;
-
-      if (!rawLink && !clear) {
+      if (subcommand === "view-link") {
         const currentLink = getGuildLastCheckoutLink(guildId);
         const postedRefs = getGuildPostedMessages(guildId);
         await interaction.editReply(
-          `ℹ️ **Current Broadcasted Checkout Link:** ${currentLink ? `\`${currentLink}\`` : "*None (default)*"}\n**Tracked announcement messages:** ${postedRefs.length}\n\nTo update the link on the announcement message(s), run \`/offers edit-link link:<new_url>\` or \`/offers edit-link clear:True\`.`,
+          `ℹ️ **Current Broadcasted Checkout Link:** ${currentLink ? `\`${currentLink}\`` : "*None (default)*"}\n**Tracked announcement messages:** ${postedRefs.length}\n\nTo update the link on the announcement message(s), run \`/offers edit-link link:<new_url>\` or \`/offers clear-link\`.`,
+        );
+        return;
+      }
+
+      const checkoutLink = generate
+        ? await buildCheckoutLink(
+            interaction.options.getString("offer-id", true),
+          )
+        : subcommand === "clear-link"
+          ? ""
+          : parseCheckoutLink(interaction.options.getString("link", true));
+      if (!apply) {
+        await interaction.editReply(
+          `Copy this checkout link (no announcements changed):\n${formatCheckoutLink(checkoutLink)}`,
         );
         return;
       }
@@ -314,18 +332,13 @@ export async function handleOffersCommand(
         }
       }
 
-      const checkoutLink = clear
-        ? ""
-        : rawLink
-          ? parseCheckoutLink(rawLink)
-          : "";
-
       const prevOfferIds = getGuildPostedOfferIds(guildId);
       const s = getGuildSettings(guildId);
 
       const offers = await fetchCurrentOffers(prevOfferIds, {
         includeUpcoming: false,
         includeAddOns: s.includeAddOns,
+        resolveCheckouts: !checkoutLink,
       });
 
       const result = await scheduler.editBroadcastedOffers(
@@ -337,7 +350,7 @@ export async function handleOffersCommand(
 
       if (result.success) {
         await interaction.editReply(
-          `✅ Successfully updated **${result.updatedCount}** announcement message(s)${checkoutLink ? ` with checkout link: \`${checkoutLink}\`` : " to remove custom checkout link"}`,
+          `✅ Successfully updated **${result.updatedCount}** announcement message(s)${checkoutLink ? ` with checkout link:\n${formatCheckoutLink(checkoutLink)}` : " to remove custom checkout link"}`,
         );
       } else {
         await interaction.editReply(

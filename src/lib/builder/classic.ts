@@ -94,12 +94,12 @@ export function buildClassicEmbedPayload(
     };
 
     const isMystery = isMysteryGame(game);
+    const mysteryUrl =
+      (game === inlineCheckoutGame && normalizedCheckoutLink) ||
+      (isCurrent && game.verifiedCheckout && getCheckoutUrl(game));
     const mysteryClaimLink =
-      isMystery &&
-      settings.includeClaimGame &&
-      normalizedCheckoutLink &&
-      game === inlineCheckoutGame
-        ? `[${getClaimText()}](${normalizedCheckoutLink})`
+      isMystery && settings.includeClaimGame && mysteryUrl
+        ? `[${getClaimText()}](${mysteryUrl})`
         : "";
     const description = isMystery
       ? mysteryClaimLink

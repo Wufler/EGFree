@@ -102,16 +102,21 @@ function MobilePlaceholder() {
 }
 */
 
+const freeBadgeClassName =
+  "rounded-md bg-epic-blue px-2 py-0.5 text-xs font-bold text-white dark:text-black shadow-sm";
+
 function TimeDisplay({
   date,
   type,
   onExpired,
   alwaysShowSeconds = false,
+  inline = false,
 }: {
   date: Date;
   type: "end" | "start";
   onExpired?: () => void;
   alwaysShowSeconds?: boolean;
+  inline?: boolean;
 }) {
   const [timeLeft, setTimeLeft] = useState<string>("");
 
@@ -134,9 +139,13 @@ function TimeDisplay({
 
   return (
     <div
-      className={`flex items-center gap-1.5 px-2 py-0.5 rounded-md text-xs font-bold text-white ${
-        type === "end" ? "bg-epic-blue dark:text-black" : "bg-black"
-      }`}
+      className={
+        inline
+          ? "flex items-center gap-1.5 text-sm font-semibold text-foreground"
+          : `flex items-center gap-1.5 px-2 py-0.5 rounded-md text-xs font-bold text-white ${
+              type === "end" ? "bg-epic-blue dark:text-black" : "bg-black"
+            }`
+      }
     >
       <Clock className="size-3.5" />
       <span>{timeLeft === "Expired" ? "Loading..." : timeLeft}</span>
@@ -180,7 +189,6 @@ function DesktopHome({
   games,
   activeMobileGames,
   expiredMobileGames,
-  gridClassName,
   renderGameCard,
   renderMobileGameCard,
   copiedUrl,
@@ -194,7 +202,6 @@ function DesktopHome({
   games: Game;
   activeMobileGames: MobileGame[];
   expiredMobileGames: MobileGame[];
-  gridClassName: string;
   renderGameCard: (game: GameItem, isCurrentGame: boolean) => ReactNode;
   renderMobileGameCard: (game: MobileGame, isExpired?: boolean) => ReactNode;
   copiedUrl: string;
@@ -205,6 +212,21 @@ function DesktopHome({
   totalClaimable: number;
   isMounted: boolean;
 }) {
+  const sectionSizes = [
+    games.currentGames.length,
+    activeMobileGames.length,
+    games.nextGames.length,
+    expiredMobileGames.length,
+  ].filter(Boolean);
+  const pairSections =
+    sectionSizes.length === 2 && sectionSizes.every((size) => size === 1);
+  const gridClassName = cn(
+    "grid grid-cols-1 gap-4",
+    !pairSections && "md:grid-cols-2",
+    (games.currentGames.length > 2 || games.nextGames.length > 2) &&
+      "lg:grid-cols-3",
+  );
+
   return (
     <>
       {bulkCheckoutUrl &&
@@ -282,7 +304,13 @@ function DesktopHome({
             </div>
           </div>
         )}
-      <div className="space-y-10">
+      <div
+        className={
+          pairSections
+            ? "grid grid-cols-1 gap-y-10 gap-x-4 md:grid-cols-2"
+            : "space-y-10"
+        }
+      >
         {games.currentGames.length > 0 && (
           <div>
             <SectionHeader icon={Monitor} title="Desktop" />
@@ -373,18 +401,38 @@ export default function List({
     (g) => g.promoEndDate && new Date(g.promoEndDate) <= now,
   );
 
-  const [selectedGame, setSelectedGame] = useState<
-    GameItem | MobileGame | null
-  >(() => {
-    if (!initialGameId) return null;
-    const allGames = [
-      ...games.currentGames,
-      ...games.nextGames,
-      ...mobileGames,
-    ] as (GameItem | MobileGame)[];
-    const foundGame = allGames.find((g) => g.id === initialGameId);
-    return foundGame || null;
-  });
+  const [selection, setSelectedGame] = useState<GameItem | MobileGame | null>(
+    () => {
+      if (!initialGameId) return null;
+      const allGames = [
+        ...games.currentGames,
+        ...games.nextGames,
+        ...mobileGames,
+      ] as (GameItem | MobileGame)[];
+      const foundGame = allGames.find((g) => g.id === initialGameId);
+      return foundGame || null;
+    },
+  );
+  const selectedGame =
+    selection && !isMobileGame(selection)
+      ? ([...effectiveGames.currentGames, ...effectiveGames.nextGames].find(
+          (game) => game.id === selection.id,
+        ) ?? null)
+      : selection;
+  const unresolvedIds = effectiveGames.currentGames
+    .filter((game) => isMysteryGame(game) && !game.verifiedCheckout)
+    .map((game) => game.id)
+    .sort()
+    .join(",");
+  useEffect(() => {
+    if (!unresolvedIds) return;
+    let attempts = 0;
+    const timer = window.setInterval(() => {
+      router.refresh();
+      if (++attempts >= 20) window.clearInterval(timer);
+    }, 30_000);
+    return () => window.clearInterval(timer);
+  }, [router, unresolvedIds]);
   const [copiedUrl, setCopiedUrl] = useState<string>("");
   const [isClaimAllMinimized, setIsClaimAllMinimized] =
     useState<boolean>(false);
@@ -444,9 +492,8 @@ export default function List({
 
   const totalClaimable = useMemo(() => {
     return (
-      effectiveGames.currentGames.filter(
-        (g) => !isMysteryGame(g) && g.namespace && g.id,
-      ).length +
+      effectiveGames.currentGames.filter((g) => Boolean(getCheckoutUrl(g)))
+        .length +
       activeMobileGames.reduce(
         (acc, mg) => acc + (mg.iosOffer || mg.androidOffer ? 1 : 0),
         0,
@@ -523,8 +570,8 @@ export default function List({
     const gameDate = getGameDate(game);
 
     const cardContent = (
-      <div className="h-full border-0 bg-transparent shadow-none group overflow-hidden">
-        <div className="relative aspect-video overflow-hidden rounded-xl bg-muted shadow-sm hover:shadow-md transition-all duration-300 ring-1 ring-black/5 dark:ring-white/10">
+      <div className="group h-full">
+        <div className="relative isolate aspect-video overflow-hidden rounded-xl bg-muted shadow-sm transition-shadow duration-300 hover:shadow-md after:pointer-events-none after:absolute after:inset-0 after:rounded-[inherit] after:inset-ring after:inset-ring-black/5 dark:after:inset-ring-white/10">
           {isAddOn && (
             <div className="absolute right-2 top-2 z-10 flex items-center rounded-md bg-black/60 px-2 py-1 text-[10px] font-bold text-white backdrop-blur-md">
               ADD-ON
@@ -569,9 +616,7 @@ export default function List({
               </div>
               <div className="flex flex-col items-end shrink-0">
                 {isCurrentGame && (
-                  <span className="rounded-md bg-epic-blue px-2 py-0.5 text-xs font-bold text-white dark:text-black shadow-sm">
-                    FREE
-                  </span>
+                  <span className={freeBadgeClassName}>FREE</span>
                 )}
                 {game.price.totalPrice.originalPrice !== 0 && (
                   <div className="mt-1 flex items-center gap-1.5">
@@ -626,8 +671,8 @@ export default function List({
             ? "Android"
             : null;
     const cardContent = (
-      <div className="h-full border-0 bg-transparent shadow-none group overflow-hidden">
-        <div className="relative aspect-video overflow-hidden rounded-xl bg-muted shadow-sm hover:shadow-md transition-all duration-300 ring-1 ring-black/5 dark:ring-white/10">
+      <div className="group h-full">
+        <div className="relative isolate aspect-video overflow-hidden rounded-xl bg-muted shadow-sm transition-shadow duration-300 hover:shadow-md after:pointer-events-none after:absolute after:inset-0 after:rounded-[inherit] after:inset-ring after:inset-ring-black/5 dark:after:inset-ring-white/10">
           {mobileTag && (
             <div className="absolute right-4 top-4 z-10 flex items-center rounded-md bg-black px-2 py-0.5 text-[10px] font-bold text-white">
               {mobileTag}
@@ -683,11 +728,7 @@ export default function List({
                   )}
               </div>
               <div className="flex flex-col items-end shrink-0">
-                {!isExpired && (
-                  <span className="rounded-md bg-epic-blue px-2 py-0.5 text-xs font-bold text-white dark:text-black shadow-sm">
-                    FREE
-                  </span>
-                )}
+                {!isExpired && <span className={freeBadgeClassName}>FREE</span>}
                 {game.originalPrice !== 0 && (
                   <div className="mt-1 flex items-center gap-1.5">
                     <span
@@ -717,20 +758,6 @@ export default function List({
       </button>
     );
   };
-
-  const totalFreeNow = effectiveGames.currentGames.length;
-  const isSingleGame =
-    totalFreeNow === 1 && effectiveGames.nextGames.length === 1;
-  const isTwoCurrentGames = totalFreeNow <= 2;
-  const isTwoUpcomingGames = effectiveGames.nextGames.length <= 2;
-
-  const gridClassName = `grid gap-4 ${
-    isSingleGame
-      ? "grid-cols-1 md:grid-cols-2 lg:grid-cols-2"
-      : isTwoCurrentGames && isTwoUpcomingGames
-        ? "grid-cols-1 md:grid-cols-2 lg:grid-cols-2"
-        : "grid-cols-1 md:grid-cols-2 lg:grid-cols-3"
-  }`;
 
   const mobileTabTriggerClass =
     "shrink-0 relative rounded-none py-3 px-3 sm:px-4 after:absolute after:inset-x-0 after:bottom-0 after:h-0.5 data-active:bg-transparent data-active:shadow-none data-active:after:bg-epic-blue text-sm font-medium data-active:text-epic-blue text-muted-foreground inline-flex items-center justify-center gap-2";
@@ -994,7 +1021,6 @@ export default function List({
                 games={effectiveGames}
                 activeMobileGames={activeMobileGames}
                 expiredMobileGames={expiredMobileGames}
-                gridClassName={gridClassName}
                 renderGameCard={renderGameCard}
                 renderMobileGameCard={renderMobileGameCard}
                 copiedUrl={copiedUrl}
@@ -1074,7 +1100,7 @@ export default function List({
       >
         <SheetContent
           side="left"
-          className="w-full max-w-none overflow-y-auto h-full flex flex-col gap-0 p-0 bg-background"
+          className="gap-0 overflow-y-auto bg-background p-0"
         >
           <SheetTitle className="sr-only">
             {selectedGame?.title || "Game Details"}
@@ -1088,6 +1114,11 @@ export default function List({
             (() => {
               const isMobile = isMobileGame(selectedGame);
               const title = selectedGame.title;
+              const description =
+                "description" in selectedGame &&
+                typeof selectedGame.description === "string"
+                  ? selectedGame.description.trim()
+                  : "";
               let sellerName = selectedGame.seller?.name;
               if (sellerName === "Epic Dev Test Account")
                 sellerName = undefined;
@@ -1098,6 +1129,7 @@ export default function List({
               let showDate = false;
               let dateLabel = "";
               let dateValue: Date | null = null;
+              let otherDate: Date | null = null;
               let isCurrent = false;
               let isUpcoming = false;
               let isExpired = false;
@@ -1120,7 +1152,7 @@ export default function List({
                 }
               } else {
                 const game = selectedGame as GameItem;
-                isMystery = isMysteryGame(game);
+                isMystery = isMysteryGame(game) && !game.verifiedCheckout;
                 imageUrl = getPreferredGameImageUrl(game) || "";
 
                 const linkMeta = getGameLinkMeta(game);
@@ -1147,6 +1179,7 @@ export default function List({
                   if (promo) {
                     showDate = true;
                     dateValue = new Date(promo.endDate);
+                    otherDate = new Date(promo.startDate);
                     dateLabel = "Ends";
                   }
                 } else if (isUpcoming) {
@@ -1156,23 +1189,25 @@ export default function List({
                   if (promo) {
                     showDate = true;
                     dateValue = new Date(promo.startDate);
+                    otherDate = new Date(promo.endDate);
                     dateLabel = "Starts";
                   }
                 }
               }
 
-              const formattedDate = dateValue
-                ? dateValue.toLocaleDateString("en-US", {
-                    weekday: "short",
-                    month: "short",
-                    day: "numeric",
-                    hour: "numeric",
-                    minute: "2-digit",
-                  })
-                : "";
+              const formatDate = (date: Date) =>
+                date.toLocaleString("en-US", {
+                  weekday: "short",
+                  month: "short",
+                  day: "numeric",
+                  hour: "numeric",
+                  minute: "2-digit",
+                });
+              const hasRange =
+                otherDate && Number.isFinite(otherDate.getTime());
 
               return (
-                <div className="flex flex-col min-h-full">
+                <div className="flex min-h-full shrink-0 flex-col">
                   {/* Image Header */}
                   <div className="relative w-full aspect-video bg-muted overflow-hidden shrink-0">
                     {imageUrl ? (
@@ -1193,7 +1228,10 @@ export default function List({
 
                     {/* Top Badge */}
                     <div className="absolute top-4 left-4 z-10 flex gap-2">
-                      {!isMobile && isUpcoming && (
+                      {isCurrent && (
+                        <span className={freeBadgeClassName}>FREE</span>
+                      )}
+                      {isUpcoming && (
                         <span className="rounded-md bg-black/60 backdrop-blur-md px-2 py-0.5 text-xs font-bold text-white">
                           UPCOMING
                         </span>
@@ -1212,34 +1250,27 @@ export default function List({
                   </div>
 
                   {/* Content Body */}
-                  <div className="flex-1 p-6 space-y-6">
-                    <div className="space-y-1">
-                      {sellerName && (
-                        <p className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
-                          {sellerName}
-                        </p>
-                      )}
-                      <h2 className="text-2xl font-extrabold tracking-tight leading-tight">
-                        {title}
-                      </h2>
-                    </div>
+                  <div className="flex flex-1 flex-col gap-4 p-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:p-6">
+                    <div className="space-y-2">
+                      <div className="space-y-1 wrap-anywhere">
+                        <h2 className="text-2xl font-extrabold tracking-tight leading-tight">
+                          {title}
+                        </h2>
+                        <div className="flex items-center gap-2 pt-1 text-sm text-muted-foreground">
+                          {isMobile ? (
+                            <Smartphone className="size-4 shrink-0" />
+                          ) : (
+                            <Monitor className="size-4 shrink-0" />
+                          )}
+                          {isMobile ? "Mobile" : "Desktop"}
+                          {sellerName && (
+                            <span className="border-l pl-2">{sellerName}</span>
+                          )}
+                        </div>
+                      </div>
 
-                    {/* Price Section */}
-                    <div className="flex flex-col items-start gap-2">
-                      {isUpcoming ? (
-                        <span className="text-lg font-bold">
-                          Upcoming Free Offer
-                        </span>
-                      ) : isExpired ? (
-                        <span className="text-lg font-bold text-red-500">
-                          Offer Expired
-                        </span>
-                      ) : (
-                        <span className="rounded-md bg-epic-blue px-2.5 py-1 text-xs font-extrabold text-white dark:text-black">
-                          FREE
-                        </span>
-                      )}
-                      <div className="flex items-center gap-1.5">
+                      {/* Price Section */}
+                      <div className="flex items-center gap-1.5 empty:hidden">
                         {!isMobile &&
                           !isCurrent &&
                           (selectedGame as GameItem).price.totalPrice
@@ -1274,415 +1305,440 @@ export default function List({
                         )}
                       </div>
                     </div>
-
-                    {/* Date with countdown */}
-                    {showDate && dateValue && (
-                      <div
-                        className={`p-4 rounded-xl border flex flex-col gap-2 ${
-                          dateLabel === "Ends"
-                            ? "bg-epic-blue/5 border-epic-blue/15"
-                            : "bg-black/5 dark:bg-white/5 border-muted"
-                        }`}
-                      >
-                        <div className="flex items-center gap-2 text-sm font-semibold">
-                          <Calendar className="size-4 text-epic-blue" />
-                          <span className="text-foreground">
-                            {dateLabel === "Ends"
-                              ? "Free until"
-                              : "Available starting"}
-                            : {formattedDate}
-                          </span>
-                        </div>
-                        {!isExpired && (
-                          <div className="flex items-center justify-between mt-1 pt-2 border-t border-muted/50">
-                            <span className="text-xs text-muted-foreground">
-                              Time remaining:
-                            </span>
-                            <TimeDisplay
-                              date={dateValue}
-                              type={dateLabel === "Ends" ? "end" : "start"}
-                              onExpired={handleExpired}
-                              alwaysShowSeconds
-                            />
-                          </div>
-                        )}
-                      </div>
+                    {!isMystery &&
+                      description &&
+                      description.toLowerCase() !==
+                        title.trim().toLowerCase() && (
+                        <p className="text-sm leading-relaxed text-muted-foreground wrap-anywhere">
+                          {description}
+                        </p>
+                      )}
+                    {showDate && dateValue && isExpired && (
+                      <p className="text-sm text-muted-foreground">
+                        Offer ended {formatDate(dateValue)}
+                      </p>
                     )}
-
-                    {/* Actions Section */}
-                    <div className="space-y-4 pt-4 border-t">
-                      {isMystery && !isUpcoming ? (
-                        <div className="space-y-4">
-                          {/* Mystery Banner */}
-                          <div className="p-4 rounded-xl border-amber-500/20 border-3 bg-amber-500/5 text-xs leading-relaxed space-y-1.5 shadow-sm">
-                            <div className="font-bold flex items-center gap-2 text-sm dark:text-amber-400 text-amber-800 dark:text-amber-250">
-                              <AlertTriangle className="size-4 shrink-0 text-amber-600 dark:text-amber-400" />
-                              <span>Unable to generate checkout link</span>
+                    {showDate && dateValue && !isExpired && (
+                      <section className="mt-1 rounded-xl bg-muted/50 px-4 py-3 text-sm">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="flex items-center gap-2 font-semibold">
+                            <Calendar className="size-4 text-muted-foreground" />
+                            {dateLabel === "Ends"
+                              ? "Time remaining"
+                              : "Starts in"}
+                          </span>
+                          {!isExpired && (
+                            <div className="whitespace-nowrap tabular-nums">
+                              <TimeDisplay
+                                date={dateValue}
+                                type={dateLabel === "Ends" ? "end" : "start"}
+                                onExpired={handleExpired}
+                                inline
+                                alwaysShowSeconds
+                              />
                             </div>
-                            <p className="text-amber-700 dark:text-amber-300/90 pl-6 leading-normal">
-                              This was a mystery game and cannot automatically
-                              make a checkout link. Checkout links will become
-                              active when the mystery game period is over.
-                            </p>
-                          </div>
+                          )}
+                        </div>
+                        <dl className="mt-3 space-y-2 border-t pt-3">
+                          {(dateLabel === "Starts" || hasRange) && (
+                            <div className="flex flex-wrap justify-between gap-x-3">
+                              <dt className="text-muted-foreground">
+                                {dateLabel === "Starts" ? "Starts" : "Started"}
+                              </dt>
+                              <dd>
+                                {formatDate(
+                                  dateLabel === "Starts"
+                                    ? dateValue
+                                    : (otherDate ?? dateValue),
+                                )}
+                              </dd>
+                            </div>
+                          )}
+                          {(dateLabel === "Ends" || hasRange) && (
+                            <div className="flex flex-wrap justify-between gap-x-3">
+                              <dt className="text-muted-foreground">
+                                Free until
+                              </dt>
+                              <dd>
+                                {formatDate(
+                                  dateLabel === "Ends"
+                                    ? dateValue
+                                    : (otherDate ?? dateValue),
+                                )}
+                              </dd>
+                            </div>
+                          )}
+                        </dl>
+                      </section>
+                    )}
+                    <div className="mt-auto pt-2">
+                      {/* Actions Section */}
+                      <div className="space-y-4 empty:hidden">
+                        {isMystery && !isUpcoming ? (
+                          <div className="space-y-4">
+                            {/* Mystery Banner */}
+                            <div className="p-4 rounded-xl border-amber-500/20 border-3 bg-amber-500/5 text-xs leading-relaxed space-y-1.5 shadow-sm">
+                              <div className="font-bold flex items-center gap-2 text-sm dark:text-amber-400 text-amber-800 dark:text-amber-250">
+                                <AlertTriangle className="size-4 shrink-0 text-amber-600 dark:text-amber-400" />
+                                <span>Unable to generate checkout link</span>
+                              </div>
+                              <p className="text-amber-700 dark:text-amber-300/90 pl-6 leading-normal">
+                                We couldn't verify a free checkout for this game
+                                yet. Check the Epic Games Store for
+                                availability.
+                              </p>
+                            </div>
 
-                          {/* Disabled buttons */}
-                          <Button
-                            disabled
-                            className="w-full flex items-center gap-2 py-6 font-bold"
-                          >
-                            <ShoppingCart className="size-5" /> Claim Game
-                          </Button>
-                          <Button
-                            disabled
-                            variant="outline"
-                            className="w-full flex items-center gap-2 py-6"
-                          >
-                            <Copy className="size-4" /> Checkout Link
-                          </Button>
+                            {/* Store Page / Launcher buttons */}
+                            {(isValidPageSlug && pageSlug) || storeUrl ? (
+                              <div className="flex gap-3 w-full">
+                                {isValidPageSlug && pageSlug && (
+                                  <a
+                                    href={`com.epicgames.launcher://store/p/${pageSlug}`}
+                                    rel="noopener noreferrer"
+                                    className={cn(
+                                      buttonVariants({ variant: "secondary" }),
+                                      "flex-1 flex items-center justify-center gap-2 py-6 transition-all duration-200 hover:scale-[1.02] active:scale-[0.98] bg-epic-blue/5 hover:bg-epic-blue/10 text-epic-blue dark:text-epic-blue dark:hover:bg-epic-blue/20 border border-epic-blue/20",
+                                    )}
+                                  >
+                                    <ExternalLink className="size-4 fill-current" />{" "}
+                                    Open in Launcher
+                                  </a>
+                                )}
 
-                          {/* Store Page / Launcher buttons */}
-                          {(isValidPageSlug && pageSlug) || storeUrl ? (
-                            <div className="flex gap-3 w-full">
-                              {isValidPageSlug && pageSlug && (
                                 <a
-                                  href={`com.epicgames.launcher://store/p/${pageSlug}`}
+                                  href={
+                                    storeUrl ||
+                                    "https://store.epicgames.com/en-US/free-games"
+                                  }
+                                  target="_blank"
                                   rel="noopener noreferrer"
                                   className={cn(
                                     buttonVariants({ variant: "secondary" }),
-                                    "flex-1 flex items-center justify-center gap-2 py-6 transition-all duration-200 hover:scale-[1.02] active:scale-[0.98] bg-epic-blue/5 hover:bg-epic-blue/10 text-epic-blue dark:text-epic-blue dark:hover:bg-epic-blue/20 border border-epic-blue/20",
+                                    "flex-1 flex items-center justify-center gap-2 py-6 transition-all duration-200 hover:scale-[1.02] active:scale-[0.98]",
                                   )}
                                 >
-                                  <ExternalLink className="size-4 fill-current" />{" "}
-                                  Open in Launcher
+                                  <ExternalLink className="size-4" /> Store Page
                                 </a>
-                              )}
-
+                              </div>
+                            ) : (
                               <a
-                                href={
-                                  storeUrl ||
-                                  "https://store.epicgames.com/en-US/free-games"
-                                }
+                                href="https://store.epicgames.com/en-US/free-games"
                                 target="_blank"
                                 rel="noopener noreferrer"
                                 className={cn(
                                   buttonVariants({ variant: "secondary" }),
-                                  "flex-1 flex items-center justify-center gap-2 py-6 transition-all duration-200 hover:scale-[1.02] active:scale-[0.98]",
+                                  "w-full flex items-center justify-center gap-2 py-6 transition-all duration-200 hover:scale-[1.02] active:scale-[0.98]",
                                 )}
                               >
                                 <ExternalLink className="size-4" /> Store Page
                               </a>
-                            </div>
-                          ) : (
-                            <a
-                              href="https://store.epicgames.com/en-US/free-games"
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className={cn(
-                                buttonVariants({ variant: "secondary" }),
-                                "w-full flex items-center justify-center gap-2 py-6 transition-all duration-200 hover:scale-[1.02] active:scale-[0.98]",
-                              )}
-                            >
-                              <ExternalLink className="size-4" /> Store Page
-                            </a>
-                          )}
-                        </div>
-                      ) : isMobile ? (
-                        // Mobile offers
-                        (() => {
-                          const mg = selectedGame as MobileGame;
-                          const iosCheckoutUrl =
-                            getMobileCheckoutUrlForPlatform(mg, "ios");
-                          const androidCheckoutUrl =
-                            getMobileCheckoutUrlForPlatform(mg, "android");
-                          const combinedCheckoutUrl = getMobileCheckoutUrl(mg);
-                          const hasBoth = Boolean(
-                            mg.iosOffer && mg.androidOffer,
-                          );
+                            )}
+                          </div>
+                        ) : isMobile ? (
+                          // Mobile offers
+                          (() => {
+                            const mg = selectedGame as MobileGame;
+                            const iosCheckoutUrl =
+                              getMobileCheckoutUrlForPlatform(mg, "ios");
+                            const androidCheckoutUrl =
+                              getMobileCheckoutUrlForPlatform(mg, "android");
+                            const combinedCheckoutUrl =
+                              getMobileCheckoutUrl(mg);
+                            const hasBoth = Boolean(
+                              mg.iosOffer && mg.androidOffer,
+                            );
 
-                          if (isExpired) {
+                            if (isExpired) {
+                              return (
+                                <div className="text-center p-4 text-sm text-muted-foreground">
+                                  This mobile promotion has ended and cannot be
+                                  claimed.
+                                </div>
+                              );
+                            }
+
                             return (
-                              <div className="text-center p-4 text-sm text-muted-foreground">
-                                This mobile promotion has ended and cannot be
-                                claimed.
+                              <div className="space-y-4">
+                                {hasBoth && combinedCheckoutUrl && (
+                                  <div className="p-4 rounded-xl border bg-epic-blue/5 border-epic-blue/15 space-y-3">
+                                    <div>
+                                      <h4 className="font-extrabold text-sm text-epic-blue flex items-center gap-1.5">
+                                        <ShoppingCart className="size-4" /> iOS
+                                        & Android Bundle
+                                      </h4>
+                                      <p className="text-xs text-muted-foreground mt-0.5">
+                                        Claim both platforms in a single
+                                        transaction.
+                                      </p>
+                                    </div>
+                                    <div className="flex gap-2">
+                                      <a
+                                        href={combinedCheckoutUrl}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        className={cn(
+                                          buttonVariants(),
+                                          "flex-1 bg-epic-blue hover:bg-epic-blue/90 text-white dark:text-black font-bold py-5 text-sm transition-all duration-200 hover:scale-[1.02] active:scale-[0.98]",
+                                        )}
+                                      >
+                                        <ExternalLink className="size-4" />{" "}
+                                        Claim Game
+                                      </a>
+                                      <Button
+                                        variant="outline"
+                                        className={`flex-1 py-5 text-sm transition-all duration-200 hover:scale-[1.02] active:scale-[0.98] ${
+                                          copiedUrl === combinedCheckoutUrl
+                                            ? "border-green-500 text-green-500 bg-green-500/10"
+                                            : ""
+                                        }`}
+                                        onClick={() =>
+                                          combinedCheckoutUrl &&
+                                          copyToClipboard(combinedCheckoutUrl)
+                                        }
+                                      >
+                                        {copiedUrl === combinedCheckoutUrl ? (
+                                          <>
+                                            <Check className="size-4 animate-in zoom-in duration-150" />
+                                            <span>Copied!</span>
+                                          </>
+                                        ) : (
+                                          <>
+                                            <Copy className="size-4" />
+                                            <span>Checkout Link</span>
+                                          </>
+                                        )}
+                                      </Button>
+                                    </div>
+                                  </div>
+                                )}
+
+                                {mg.iosOffer && (
+                                  <div className="p-4 rounded-xl border bg-secondary/30 space-y-3">
+                                    <div className="flex justify-between items-center">
+                                      <h4 className="font-extrabold text-sm flex items-center gap-1.5">
+                                        <Smartphone className="size-4 text-muted-foreground" />{" "}
+                                        iOS Version
+                                      </h4>
+                                      {mg.iosOffer.pageSlug && (
+                                        <a
+                                          href={`https://store.epicgames.com/p/${mg.iosOffer.pageSlug}`}
+                                          target="_blank"
+                                          rel="noopener noreferrer"
+                                          className="text-xs text-epic-blue hover:underline flex items-center gap-1"
+                                        >
+                                          Store Page{" "}
+                                          <ExternalLink className="size-3" />
+                                        </a>
+                                      )}
+                                    </div>
+                                    <div className="flex gap-2">
+                                      <a
+                                        href={iosCheckoutUrl ?? "#"}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        className={cn(
+                                          buttonVariants(),
+                                          "flex-1 bg-epic-blue hover:bg-epic-blue/90 text-white dark:text-black font-bold py-5 text-sm transition-all duration-200 hover:scale-[1.02] active:scale-[0.98]",
+                                        )}
+                                      >
+                                        <ExternalLink className="size-4" />{" "}
+                                        Claim Game
+                                      </a>
+                                      <Button
+                                        variant="outline"
+                                        className={`flex-1 py-5 text-sm transition-all duration-200 hover:scale-[1.02] active:scale-[0.98] ${
+                                          copiedUrl === iosCheckoutUrl
+                                            ? "border-green-500 text-green-500 bg-green-500/10"
+                                            : ""
+                                        }`}
+                                        onClick={() =>
+                                          iosCheckoutUrl &&
+                                          copyToClipboard(iosCheckoutUrl)
+                                        }
+                                      >
+                                        {copiedUrl === iosCheckoutUrl ? (
+                                          <>
+                                            <Check className="size-4 animate-in zoom-in duration-150" />
+                                            <span>Copied!</span>
+                                          </>
+                                        ) : (
+                                          <>
+                                            <Copy className="size-4" />
+                                            <span>Checkout Link</span>
+                                          </>
+                                        )}
+                                      </Button>
+                                    </div>
+                                  </div>
+                                )}
+
+                                {mg.androidOffer && (
+                                  <div className="p-4 rounded-xl border bg-secondary/30 space-y-3">
+                                    <div className="flex justify-between items-center">
+                                      <h4 className="font-extrabold text-sm flex items-center gap-1.5">
+                                        <Smartphone className="size-4 text-muted-foreground" />{" "}
+                                        Android Version
+                                      </h4>
+                                      {mg.androidOffer.pageSlug && (
+                                        <a
+                                          href={`https://store.epicgames.com/p/${mg.androidOffer.pageSlug}`}
+                                          target="_blank"
+                                          rel="noopener noreferrer"
+                                          className="text-xs text-epic-blue hover:underline flex items-center gap-1"
+                                        >
+                                          Store Page{" "}
+                                          <ExternalLink className="size-3" />
+                                        </a>
+                                      )}
+                                    </div>
+                                    <div className="flex gap-2">
+                                      <a
+                                        href={androidCheckoutUrl ?? "#"}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        className={cn(
+                                          buttonVariants(),
+                                          "flex-1 bg-epic-blue hover:bg-epic-blue/90 text-white dark:text-black font-bold py-5 text-sm transition-all duration-200 hover:scale-[1.02] active:scale-[0.98]",
+                                        )}
+                                      >
+                                        <ExternalLink className="size-4" />{" "}
+                                        Claim Game
+                                      </a>
+                                      <Button
+                                        variant="outline"
+                                        className={`flex-1 py-5 text-sm transition-all duration-200 hover:scale-[1.02] active:scale-[0.98] ${
+                                          copiedUrl === androidCheckoutUrl
+                                            ? "border-green-500 text-green-500 bg-green-500/10"
+                                            : ""
+                                        }`}
+                                        onClick={() =>
+                                          androidCheckoutUrl &&
+                                          copyToClipboard(androidCheckoutUrl)
+                                        }
+                                      >
+                                        {copiedUrl === androidCheckoutUrl ? (
+                                          <>
+                                            <Check className="size-4 animate-in zoom-in duration-150" />
+                                            <span>Copied!</span>
+                                          </>
+                                        ) : (
+                                          <>
+                                            <Copy className="size-4" />
+                                            <span>Checkout Link</span>
+                                          </>
+                                        )}
+                                      </Button>
+                                    </div>
+                                  </div>
+                                )}
                               </div>
                             );
-                          }
+                          })()
+                        ) : (
+                          // PC offers
+                          (() => {
+                            const game = selectedGame as GameItem;
+                            const checkoutUrl = getCheckoutUrl(game);
+                            const {
+                              browserUrl: storeUrl,
+                              pageSlug,
+                              isValidPageSlug,
+                            } = getGameLinkMeta(game);
 
-                          return (
-                            <div className="space-y-4">
-                              {hasBoth && combinedCheckoutUrl && (
-                                <div className="p-4 rounded-xl border bg-epic-blue/5 border-epic-blue/15 space-y-3">
-                                  <div>
-                                    <h4 className="font-extrabold text-sm text-epic-blue flex items-center gap-1.5">
-                                      <ShoppingCart className="size-4" /> iOS &
-                                      Android Bundle
-                                    </h4>
-                                    <p className="text-xs text-muted-foreground mt-0.5">
-                                      Claim both platforms in a single
-                                      transaction.
-                                    </p>
-                                  </div>
-                                  <div className="flex gap-2">
+                            return (
+                              <div className="flex flex-col">
+                                {isCurrent && checkoutUrl && (
+                                  <div className="flex flex-col">
                                     <a
-                                      href={combinedCheckoutUrl}
+                                      href={checkoutUrl}
                                       target="_blank"
                                       rel="noopener noreferrer"
                                       className={cn(
                                         buttonVariants(),
-                                        "flex-1 bg-epic-blue hover:bg-epic-blue/90 text-white dark:text-black font-bold py-5 text-sm transition-all duration-200 hover:scale-[1.02] active:scale-[0.98]",
+                                        "mb-3 h-13 w-full gap-2 text-base bg-epic-blue font-bold text-white hover:bg-epic-blue/90 dark:text-black",
                                       )}
                                     >
-                                      <ExternalLink className="size-4" /> Claim
+                                      <ShoppingCart className="size-5" /> Claim
                                       Game
                                     </a>
                                     <Button
-                                      variant="outline"
-                                      className={`flex-1 py-5 text-sm transition-all duration-200 hover:scale-[1.02] active:scale-[0.98] ${
-                                        copiedUrl === combinedCheckoutUrl
-                                          ? "border-green-500 text-green-500 bg-green-500/10"
-                                          : ""
-                                      }`}
-                                      onClick={() =>
-                                        combinedCheckoutUrl &&
-                                        copyToClipboard(combinedCheckoutUrl)
-                                      }
-                                    >
-                                      {copiedUrl === combinedCheckoutUrl ? (
-                                        <>
-                                          <Check className="size-4 animate-in zoom-in duration-150" />
-                                          <span>Copied!</span>
-                                        </>
-                                      ) : (
-                                        <>
-                                          <Copy className="size-4" />
-                                          <span>Checkout Link</span>
-                                        </>
-                                      )}
-                                    </Button>
-                                  </div>
-                                </div>
-                              )}
-
-                              {mg.iosOffer && (
-                                <div className="p-4 rounded-xl border bg-secondary/30 space-y-3">
-                                  <div className="flex justify-between items-center">
-                                    <h4 className="font-extrabold text-sm flex items-center gap-1.5">
-                                      <Smartphone className="size-4 text-muted-foreground" />{" "}
-                                      iOS Version
-                                    </h4>
-                                    {mg.iosOffer.pageSlug && (
-                                      <a
-                                        href={`https://store.epicgames.com/p/${mg.iosOffer.pageSlug}`}
-                                        target="_blank"
-                                        rel="noopener noreferrer"
-                                        className="text-xs text-epic-blue hover:underline flex items-center gap-1"
-                                      >
-                                        Store Page{" "}
-                                        <ExternalLink className="size-3" />
-                                      </a>
-                                    )}
-                                  </div>
-                                  <div className="flex gap-2">
-                                    <a
-                                      href={iosCheckoutUrl ?? "#"}
-                                      target="_blank"
-                                      rel="noopener noreferrer"
-                                      className={cn(
-                                        buttonVariants(),
-                                        "flex-1 bg-epic-blue hover:bg-epic-blue/90 text-white dark:text-black font-bold py-5 text-sm transition-all duration-200 hover:scale-[1.02] active:scale-[0.98]",
-                                      )}
-                                    >
-                                      <ExternalLink className="size-4" /> Claim
-                                      Game
-                                    </a>
-                                    <Button
-                                      variant="outline"
-                                      className={`flex-1 py-5 text-sm transition-all duration-200 hover:scale-[1.02] active:scale-[0.98] ${
-                                        copiedUrl === iosCheckoutUrl
-                                          ? "border-green-500 text-green-500 bg-green-500/10"
-                                          : ""
-                                      }`}
-                                      onClick={() =>
-                                        iosCheckoutUrl &&
-                                        copyToClipboard(iosCheckoutUrl)
-                                      }
-                                    >
-                                      {copiedUrl === iosCheckoutUrl ? (
-                                        <>
-                                          <Check className="size-4 animate-in zoom-in duration-150" />
-                                          <span>Copied!</span>
-                                        </>
-                                      ) : (
-                                        <>
-                                          <Copy className="size-4" />
-                                          <span>Checkout Link</span>
-                                        </>
-                                      )}
-                                    </Button>
-                                  </div>
-                                </div>
-                              )}
-
-                              {mg.androidOffer && (
-                                <div className="p-4 rounded-xl border bg-secondary/30 space-y-3">
-                                  <div className="flex justify-between items-center">
-                                    <h4 className="font-extrabold text-sm flex items-center gap-1.5">
-                                      <Smartphone className="size-4 text-muted-foreground" />{" "}
-                                      Android Version
-                                    </h4>
-                                    {mg.androidOffer.pageSlug && (
-                                      <a
-                                        href={`https://store.epicgames.com/p/${mg.androidOffer.pageSlug}`}
-                                        target="_blank"
-                                        rel="noopener noreferrer"
-                                        className="text-xs text-epic-blue hover:underline flex items-center gap-1"
-                                      >
-                                        Store Page{" "}
-                                        <ExternalLink className="size-3" />
-                                      </a>
-                                    )}
-                                  </div>
-                                  <div className="flex gap-2">
-                                    <a
-                                      href={androidCheckoutUrl ?? "#"}
-                                      target="_blank"
-                                      rel="noopener noreferrer"
-                                      className={cn(
-                                        buttonVariants(),
-                                        "flex-1 bg-epic-blue hover:bg-epic-blue/90 text-white dark:text-black font-bold py-5 text-sm transition-all duration-200 hover:scale-[1.02] active:scale-[0.98]",
-                                      )}
-                                    >
-                                      <ExternalLink className="size-4" /> Claim
-                                      Game
-                                    </a>
-                                    <Button
-                                      variant="outline"
-                                      className={`flex-1 py-5 text-sm transition-all duration-200 hover:scale-[1.02] active:scale-[0.98] ${
-                                        copiedUrl === androidCheckoutUrl
-                                          ? "border-green-500 text-green-500 bg-green-500/10"
-                                          : ""
-                                      }`}
-                                      onClick={() =>
-                                        androidCheckoutUrl &&
-                                        copyToClipboard(androidCheckoutUrl)
-                                      }
-                                    >
-                                      {copiedUrl === androidCheckoutUrl ? (
-                                        <>
-                                          <Check className="size-4 animate-in zoom-in duration-150" />
-                                          <span>Copied!</span>
-                                        </>
-                                      ) : (
-                                        <>
-                                          <Copy className="size-4" />
-                                          <span>Checkout Link</span>
-                                        </>
-                                      )}
-                                    </Button>
-                                  </div>
-                                </div>
-                              )}
-                            </div>
-                          );
-                        })()
-                      ) : (
-                        // PC offers
-                        (() => {
-                          const game = selectedGame as GameItem;
-                          const checkoutUrl = getCheckoutUrl(game);
-                          const {
-                            browserUrl: storeUrl,
-                            pageSlug,
-                            isValidPageSlug,
-                          } = getGameLinkMeta(game);
-
-                          return (
-                            <div className="space-y-3">
-                              {isCurrent && checkoutUrl && (
-                                <>
-                                  <a
-                                    href={checkoutUrl}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    className={cn(
-                                      buttonVariants(),
-                                      "w-full flex items-center justify-center gap-2 py-6 font-bold bg-epic-blue hover:bg-epic-blue/90 text-white dark:text-black transition-all duration-200 hover:scale-[1.02] active:scale-[0.98] shadow-md hover:shadow-lg",
-                                    )}
-                                  >
-                                    <ShoppingCart className="size-5" /> Claim
-                                    Game
-                                  </a>
-                                  <Button
-                                    variant="outline"
-                                    className={`w-full flex items-center justify-center gap-2 py-6 transition-all duration-200 hover:scale-[1.02] active:scale-[0.98] ${
-                                      copiedUrl === checkoutUrl
-                                        ? "border-green-500 text-green-500 bg-green-500/10"
-                                        : ""
-                                    }`}
-                                    onClick={() =>
-                                      copyToClipboard(
+                                      variant="ghost"
+                                      aria-label={
                                         copiedUrl === checkoutUrl
-                                          ? ""
-                                          : checkoutUrl,
-                                      )
-                                    }
-                                  >
-                                    {copiedUrl === checkoutUrl ? (
-                                      <>
-                                        <Check className="size-4 animate-in zoom-in duration-150" />
-                                        <span>Copied!</span>
-                                      </>
-                                    ) : (
-                                      <>
-                                        <Copy className="size-4" />
-                                        <span>Checkout Link</span>
-                                      </>
+                                          ? "Checkout link copied"
+                                          : "Copy checkout link"
+                                      }
+                                      className={`h-12 w-full justify-start gap-3 px-4 ${
+                                        copiedUrl === checkoutUrl
+                                          ? "border-green-500 text-green-500 bg-green-500/10"
+                                          : ""
+                                      }`}
+                                      onClick={() =>
+                                        copyToClipboard(
+                                          copiedUrl === checkoutUrl
+                                            ? ""
+                                            : checkoutUrl,
+                                        )
+                                      }
+                                    >
+                                      {copiedUrl === checkoutUrl ? (
+                                        <>
+                                          <Check className="size-4 animate-in zoom-in duration-150" />
+                                          <span>Copied!</span>
+                                        </>
+                                      ) : (
+                                        <>
+                                          <Copy className="size-4" />
+                                          <span>Copy Checkout Link</span>
+                                        </>
+                                      )}
+                                    </Button>
+                                  </div>
+                                )}
+
+                                {((isValidPageSlug && pageSlug) ||
+                                  storeUrl) && (
+                                  <div className="flex flex-col divide-y border-t">
+                                    {isValidPageSlug && pageSlug && (
+                                      <a
+                                        href={`com.epicgames.launcher://store/p/${pageSlug}`}
+                                        rel="noopener noreferrer"
+                                        className={cn(
+                                          buttonVariants({
+                                            variant: "ghost",
+                                          }),
+                                          "h-12 w-full justify-start gap-3 px-4",
+                                        )}
+                                      >
+                                        <Monitor className="size-4" /> Open in
+                                        Launcher
+                                      </a>
                                     )}
-                                  </Button>
-                                </>
-                              )}
 
-                              {((isValidPageSlug && pageSlug) || storeUrl) && (
-                                <div className="flex gap-3 w-full">
-                                  {isValidPageSlug && pageSlug && (
-                                    <a
-                                      href={`com.epicgames.launcher://store/p/${pageSlug}`}
-                                      rel="noopener noreferrer"
-                                      className={cn(
-                                        buttonVariants({
-                                          variant: "secondary",
-                                        }),
-                                        "flex-1 flex items-center justify-center gap-2 py-6 transition-all duration-200 hover:scale-[1.02] active:scale-[0.98] bg-epic-blue/5 hover:bg-epic-blue/10 text-epic-blue dark:text-epic-blue dark:hover:bg-epic-blue/20 border border-epic-blue/20",
-                                      )}
-                                    >
-                                      <ExternalLink className="size-4 fill-current" />{" "}
-                                      Open in Launcher
-                                    </a>
-                                  )}
-
-                                  {storeUrl && (
-                                    <a
-                                      href={storeUrl}
-                                      target="_blank"
-                                      rel="noopener noreferrer"
-                                      className={cn(
-                                        buttonVariants({
-                                          variant: "secondary",
-                                        }),
-                                        "flex-1 flex items-center justify-center gap-2 py-6 transition-all duration-200 hover:scale-[1.02] active:scale-[0.98]",
-                                      )}
-                                    >
-                                      <ExternalLink className="size-4" /> Store
-                                      Page
-                                    </a>
-                                  )}
-                                </div>
-                              )}
-                            </div>
-                          );
-                        })()
-                      )}
+                                    {storeUrl && (
+                                      <a
+                                        href={storeUrl}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        className={cn(
+                                          buttonVariants({
+                                            variant: "ghost",
+                                          }),
+                                          "h-12 w-full justify-start gap-3 px-4",
+                                        )}
+                                      >
+                                        <ExternalLink className="size-4" />{" "}
+                                        Store Page
+                                      </a>
+                                    )}
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })()
+                        )}
+                      </div>
                     </div>
                   </div>
                 </div>

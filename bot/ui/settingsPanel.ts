@@ -230,23 +230,23 @@ export function getSettingsPayload(
       },
     });
 
-    if (s.requireConfirmation) {
-      containerComponents.push({
-        type: COMPONENT_TYPES.SECTION,
-        components: [
-          {
-            type: COMPONENT_TYPES.TEXT_DISPLAY,
-            content: `**Review Channel**\n${s.reviewChannelId ? `<#${s.reviewChannelId}>` : "*Uses PC Channel*"}`,
-          },
-        ],
-        accessory: {
-          type: COMPONENT_TYPES.BUTTON,
-          style: 2,
-          label: "Set Channel",
-          custom_id: "pick_review_channel",
+    containerComponents.push({
+      type: COMPONENT_TYPES.SECTION,
+      components: [
+        {
+          type: COMPONENT_TYPES.TEXT_DISPLAY,
+          content: `**Review Channel**\n${s.reviewChannelId ? `<#${s.reviewChannelId}>` : "*Not set. Automatic reviews are disabled.*"}`,
         },
-      });
+      ],
+      accessory: {
+        type: COMPONENT_TYPES.BUTTON,
+        style: 2,
+        label: "Set Channel",
+        custom_id: "pick_review_channel",
+      },
+    });
 
+    if (s.requireConfirmation) {
       containerComponents.push({
         type: COMPONENT_TYPES.SECTION,
         components: [
@@ -468,7 +468,7 @@ export function getSettingsPayload(
       components: [
         {
           type: COMPONENT_TYPES.TEXT_DISPLAY,
-          content: `**Status:** ${windowInfo.description}\n\n**Desktop Drop**: Thursday 16:00 UTC\n**Mobile Drop**: ~Thursday 17:01 UTC\n**Active Window**: Thursday 14:58-17:20 UTC (every 1m)\n**Regular Checks**: Daily at 16:01 UTC`,
+          content: `**Status:** ${windowInfo.description}\n\n**Desktop Drop**: Thursday 16:00 UTC\n**Mobile Drop**: ~Thursday 17:01 UTC\n**Active Window**: Thursday 14:58-17:20 UTC (every 1m)\n**Regular Checks**: Daily 16:00-16:10 UTC (every 30s)\n**Mystery games**: Retry for up to 10 minutes, then omit Claim Game for unresolved offers`,
         },
       ],
       accessory: {
