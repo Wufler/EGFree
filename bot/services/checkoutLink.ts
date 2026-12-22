@@ -1,6 +1,41 @@
 import { normalizeEpicCheckoutLink } from "@/lib/builder/shared";
 
-export class InvalidLinkError extends Error {}
+import { InvalidLinkError, resolveCheckoutOffer } from "@/lib/checkoutResolver";
+
+export {
+  InvalidLinkError,
+  LookupConfigurationError,
+  verifyMysteryGames,
+} from "@/lib/checkoutResolver";
+
+export function formatCheckoutLink(link: string) {
+  return ["```", link, "```"].join("\n");
+}
+
+export async function buildCheckoutLink(input: string) {
+  const ids = [...new Set(input.split(",").map((id) => id.trim()))];
+  if (ids.some((id) => !/^[\w-]+$/.test(id)))
+    throw new InvalidLinkError(
+      "Provide one or more valid offer IDs separated by commas.",
+    );
+
+  const url = "https://store.epicgames.com/purchase?";
+  // Check the minimum possible length before making any requests.
+  if (
+    url.length +
+      ids.reduce((sum, id) => sum + id.length + "&offers=1-x---".length, 0) >
+    512
+  )
+    throw new InvalidLinkError(
+      "Too many offers for Discord's 512-character button limit.",
+    );
+
+  const offers = await Promise.all(ids.map(resolveCheckoutOffer));
+  const params = new Set(
+    offers.map(({ namespace, id }) => `offers=1-${namespace}-${id}--`),
+  );
+  return parseCheckoutLink(url + [...params].join("&"));
+}
 
 export function parseCheckoutLink(input: string): string {
   const value = input
@@ -12,7 +47,7 @@ export function parseCheckoutLink(input: string): string {
     ? `https://${value}`
     : value;
   const invalid = new InvalidLinkError(
-    "Paste an Epic checkout URL like https://store.epicgames.com/purchase?offers=1-namespace-offerId-",
+    "Paste an Epic checkout URL like https://store.epicgames.com/purchase?offers=1-namespace-offerId--",
   );
   if (/[\s<>\p{Cc}\\]/u.test(href) || !URL.canParse(href, base)) throw invalid;
   const url = new URL(href, base);

@@ -137,8 +137,6 @@ export default function DiscordPreview({
     ...effectiveGames.nextGames,
   ].filter((game) => includeDesktopGames && settings.selectedGames[game.id]);
 
-  const mysteryGames = effectiveGames.currentGames.some(isMysteryGame);
-
   const messageContent =
     settings.splitDesktopMobile && !settings.sendDesktop && settings.sendMobile
       ? settings.embedContentMobile || defaultMobileContent
@@ -166,8 +164,8 @@ export default function DiscordPreview({
   );
 
   const normalizedCheckoutLink = normalizeEpicCheckoutLink(checkoutLink);
-  const claimablePCGamesCount = selectedCurrentGames.filter(
-    (g) => !isMysteryGame(g) && g.namespace && g.id,
+  const claimablePCGamesCount = selectedCurrentGames.filter((g) =>
+    Boolean(getCheckoutUrl(g)),
   ).length;
   const claimableMobileOffersCount = selectedMobileGames.reduce(
     (acc, mg) => acc + (mg.iosOffer || mg.androidOffer ? 1 : 0),
@@ -248,17 +246,14 @@ export default function DiscordPreview({
             const isAddOn = game.offerType === "ADD_ON";
             const isMystery = isMysteryGame(game);
             const checkoutUrlForGame = getCheckoutUrl(game);
+            const mysteryHref =
+              selectedCurrentGamesCount === 1 && normalizedCheckoutLink
+                ? normalizedCheckoutLink
+                : checkoutUrlForGame;
             let claimHrefV2: string | null = null;
             let claimLabelV2 = "Claim Game";
             if (isMystery && settings.includeClaimGame && isCurrent) {
-              if (
-                settings.includeCheckout &&
-                normalizedCheckoutLink &&
-                selectedCurrentGamesCount === 1
-              ) {
-                claimHrefV2 = normalizedCheckoutLink;
-                claimLabelV2 = "Claim Game";
-              }
+              claimHrefV2 = mysteryHref;
             } else if (settings.includeClaimGame && isCurrent && !isMystery) {
               if (isCurrentlyFree(game)) {
                 if (isPermanentlyFree(game)) {
@@ -536,18 +531,14 @@ export default function DiscordPreview({
                         </span>
                       ))}
                     {isCurrent &&
-                      isCurrentlyFree(game) &&
+                      (isMystery || isCurrentlyFree(game)) &&
                       settings.includeClaimGame &&
                       (() => {
                         if (isMystery) {
-                          if (
-                            settings.includeCheckout &&
-                            normalizedCheckoutLink &&
-                            selectedCurrentGamesCount === 1
-                          ) {
+                          if (mysteryHref) {
                             return (
                               <a
-                                href={normalizedCheckoutLink}
+                                href={mysteryHref}
                                 className="text-[#4e80eb] dark:text-[#00A8FC] hover:underline self-start"
                                 target="_blank"
                                 rel="noopener"
@@ -855,13 +846,6 @@ export default function DiscordPreview({
                           ? "Claim All Games"
                           : "Checkout"}
                       </a>
-                    ) : mysteryGames ? (
-                      <>
-                        <span>Currently disabled due to mystery games</span>
-                        <span className="text-xs text-black dark:text-white">
-                          This will not appear in the JSON data
-                        </span>
-                      </>
                     ) : (
                       <span className="text-black dark:text-white">
                         No claimable games available

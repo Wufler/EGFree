@@ -1,6 +1,7 @@
 import List from "@/components/List";
 import { getMobileGames } from "@/lib/EGData";
 import { getEpicFreeGames } from "@/lib/getGames";
+import { resolveWebsiteCheckouts } from "@/lib/websiteCheckouts";
 
 export const dynamic = "force-dynamic";
 
@@ -8,7 +9,7 @@ export default async function Home(props: {
   searchParams: Promise<{ [key: string]: string | string[] | undefined }>;
 }) {
   const [games, mobileGames, searchParams] = await Promise.all([
-    getEpicFreeGames(),
+    getEpicFreeGames().then(resolveWebsiteCheckouts),
     getMobileGames(),
     props.searchParams,
   ]);

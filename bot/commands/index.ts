@@ -1,7 +1,7 @@
 import {
   type AutocompleteInteraction,
-  type ChatInputCommandInteraction,
   ChannelType,
+  type ChatInputCommandInteraction,
   type Client,
   PermissionFlagsBits,
   REST,
@@ -23,6 +23,44 @@ export function getSlashCommands() {
     new SlashCommandBuilder()
       .setName("offers")
       .setDescription("Manage Epic Games free offers")
+      .addSubcommand((sub) =>
+        sub
+          .setName("checkout")
+          .setDescription(
+            "Get a private Epic checkout link or apply it to announcements",
+          )
+          .addStringOption((option) =>
+            option
+              .setName("offer-id")
+              .setDescription("One or more Epic offer IDs, separated by commas")
+              .setRequired(true),
+          )
+          .addBooleanOption((option) =>
+            option
+              .setName("apply")
+              .setDescription(
+                "Update all tracked announcements unless a message or channel is specified",
+              ),
+          )
+          .addStringOption((option) =>
+            option
+              .setName("message-id")
+              .setDescription("Edit only this announcement message ID")
+              .setMinLength(17)
+              .setMaxLength(20),
+          )
+          .addChannelOption((option) =>
+            option
+              .setName("channel")
+              .setDescription(
+                "Channel containing the message, or limit tracked edits to this channel",
+              )
+              .addChannelTypes(
+                ChannelType.GuildText,
+                ChannelType.GuildAnnouncement,
+              ),
+          ),
+      )
       .addSubcommand((sub) =>
         sub
           .setName("check")
@@ -86,7 +124,7 @@ export function getSlashCommands() {
               .setDescription(
                 "New Epic Games checkout link (e.g. for mystery games)",
               )
-              .setRequired(false),
+              .setRequired(true),
           )
           .addStringOption((option) =>
             option
@@ -105,14 +143,38 @@ export function getSlashCommands() {
                 ChannelType.GuildText,
                 ChannelType.GuildAnnouncement,
               ),
+          ),
+      )
+      .addSubcommand((sub) =>
+        sub
+          .setName("view-link")
+          .setDescription(
+            "Show the current checkout link and tracked announcement count",
+          ),
+      )
+      .addSubcommand((sub) =>
+        sub
+          .setName("clear-link")
+          .setDescription(
+            "Restore the default checkout link on posted announcements",
           )
-          .addBooleanOption((option) =>
+          .addStringOption((option) =>
             option
-              .setName("clear")
+              .setName("message-id")
+              .setDescription("Edit only this announcement message ID")
+              .setMinLength(17)
+              .setMaxLength(20),
+          )
+          .addChannelOption((option) =>
+            option
+              .setName("channel")
               .setDescription(
-                "Clear custom checkout link and revert to default",
+                "Channel containing the message, or limit tracked edits to this channel",
               )
-              .setRequired(false),
+              .addChannelTypes(
+                ChannelType.GuildText,
+                ChannelType.GuildAnnouncement,
+              ),
           ),
       ),
 

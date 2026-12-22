@@ -87,7 +87,7 @@ export function isCurrentlyFree(game: GameItem): boolean {
     game.promotions?.promotionalOffers[0]?.promotionalOffers[0];
   return Boolean(
     currentPromo?.discountSetting?.discountPercentage === 0 &&
-      game.promotions?.promotionalOffers.length > 0,
+    game.promotions?.promotionalOffers.length > 0,
   );
 }
 
@@ -100,7 +100,7 @@ export function isDiscountedGame(game: GameItem): boolean {
     game.promotions?.promotionalOffers[0]?.promotionalOffers[0];
   return Boolean(
     currentPromo?.discountSetting?.discountPercentage > 0 &&
-      game.promotions?.promotionalOffers.length > 0,
+    game.promotions?.promotionalOffers.length > 0,
   );
 }
 
@@ -190,16 +190,10 @@ export function buildPayloadContext(
       : undefined;
   const showCheckout =
     settings.includeCheckout &&
-    (editing
-      ? claimAll
-      : Boolean(
-          (bulkCheckoutUrl || normalizedCheckoutLink) &&
-            (total > 1 ||
-              (total === 1 &&
-                normalizedCheckoutLink &&
-                (selectedCurrentGames.some(isMysteryGame) ||
-                  !settings.includeClaimGame))),
-        ));
+    total > 0 &&
+    (claimAll
+      ? Boolean(bulkCheckoutUrl || normalizedCheckoutLink)
+      : Boolean(normalizedCheckoutLink && !settings.includeClaimGame));
 
   return {
     effectiveGames,
@@ -223,6 +217,10 @@ export function isMysteryGame(game: GameItem): boolean {
 }
 
 export function getCheckoutUrl(game: GameItem): string | null {
+  if (game.verifiedCheckout) {
+    const { namespace, id } = game.verifiedCheckout;
+    return `https://store.epicgames.com/purchase?offers=1-${namespace}-${id}--#`;
+  }
   if (!game.namespace || !game.id || isMysteryGame(game)) return null;
   return `https://store.epicgames.com/purchase?offers=1-${game.namespace}-${game.id}-#`;
 }
@@ -266,8 +264,12 @@ export function buildBulkCheckoutUrl(
   selectedMobileGames: MobileGame[],
 ): string | null {
   const pcOffers = selectedCurrentGames
-    .filter((game) => !isMysteryGame(game))
     .map((game) => {
+      if (game.verifiedCheckout) {
+        const { namespace, id } = game.verifiedCheckout;
+        return `1-${namespace}-${id}--`;
+      }
+      if (isMysteryGame(game)) return null;
       if (!game.namespace || !game.id) return null;
       return `1-${game.namespace}-${game.id}-`;
     })
@@ -281,7 +283,7 @@ export function buildBulkCheckoutUrl(
     return offers;
   });
 
-  const offers = [...pcOffers, ...mobileOffers];
+  const offers = [...new Set([...pcOffers, ...mobileOffers])];
   if (offers.length === 0) return null;
 
   const offersParam = offers.map((offer) => `offers=${offer}`).join("&");

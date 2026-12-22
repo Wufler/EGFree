@@ -1,4 +1,5 @@
 type GameItem = {
+  verifiedCheckout?: { id: string; namespace: string };
   id: string;
   title: string;
   description: string;

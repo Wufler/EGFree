@@ -180,7 +180,6 @@ function DesktopHome({
   games,
   activeMobileGames,
   expiredMobileGames,
-  gridClassName,
   renderGameCard,
   renderMobileGameCard,
   copiedUrl,
@@ -194,7 +193,6 @@ function DesktopHome({
   games: Game;
   activeMobileGames: MobileGame[];
   expiredMobileGames: MobileGame[];
-  gridClassName: string;
   renderGameCard: (game: GameItem, isCurrentGame: boolean) => ReactNode;
   renderMobileGameCard: (game: MobileGame, isExpired?: boolean) => ReactNode;
   copiedUrl: string;
@@ -205,6 +203,21 @@ function DesktopHome({
   totalClaimable: number;
   isMounted: boolean;
 }) {
+  const sectionSizes = [
+    games.currentGames.length,
+    activeMobileGames.length,
+    games.nextGames.length,
+    expiredMobileGames.length,
+  ].filter(Boolean);
+  const pairSections =
+    sectionSizes.length === 2 && sectionSizes.every((size) => size === 1);
+  const gridClassName = cn(
+    "grid grid-cols-1 gap-4",
+    !pairSections && "md:grid-cols-2",
+    (games.currentGames.length > 2 || games.nextGames.length > 2) &&
+      "lg:grid-cols-3",
+  );
+
   return (
     <>
       {bulkCheckoutUrl &&
@@ -282,7 +295,13 @@ function DesktopHome({
             </div>
           </div>
         )}
-      <div className="space-y-10">
+      <div
+        className={
+          pairSections
+            ? "grid grid-cols-1 gap-y-10 gap-x-4 md:grid-cols-2"
+            : "space-y-10"
+        }
+      >
         {games.currentGames.length > 0 && (
           <div>
             <SectionHeader icon={Monitor} title="Desktop" />
@@ -373,18 +392,38 @@ export default function List({
     (g) => g.promoEndDate && new Date(g.promoEndDate) <= now,
   );
 
-  const [selectedGame, setSelectedGame] = useState<
-    GameItem | MobileGame | null
-  >(() => {
-    if (!initialGameId) return null;
-    const allGames = [
-      ...games.currentGames,
-      ...games.nextGames,
-      ...mobileGames,
-    ] as (GameItem | MobileGame)[];
-    const foundGame = allGames.find((g) => g.id === initialGameId);
-    return foundGame || null;
-  });
+  const [selection, setSelectedGame] = useState<GameItem | MobileGame | null>(
+    () => {
+      if (!initialGameId) return null;
+      const allGames = [
+        ...games.currentGames,
+        ...games.nextGames,
+        ...mobileGames,
+      ] as (GameItem | MobileGame)[];
+      const foundGame = allGames.find((g) => g.id === initialGameId);
+      return foundGame || null;
+    },
+  );
+  const selectedGame =
+    selection && !isMobileGame(selection)
+      ? ([...effectiveGames.currentGames, ...effectiveGames.nextGames].find(
+          (game) => game.id === selection.id,
+        ) ?? null)
+      : selection;
+  const unresolvedIds = effectiveGames.currentGames
+    .filter((game) => isMysteryGame(game) && !game.verifiedCheckout)
+    .map((game) => game.id)
+    .sort()
+    .join(",");
+  useEffect(() => {
+    if (!unresolvedIds) return;
+    let attempts = 0;
+    const timer = window.setInterval(() => {
+      router.refresh();
+      if (++attempts >= 20) window.clearInterval(timer);
+    }, 30_000);
+    return () => window.clearInterval(timer);
+  }, [router, unresolvedIds]);
   const [copiedUrl, setCopiedUrl] = useState<string>("");
   const [isClaimAllMinimized, setIsClaimAllMinimized] =
     useState<boolean>(false);
@@ -444,9 +483,8 @@ export default function List({
 
   const totalClaimable = useMemo(() => {
     return (
-      effectiveGames.currentGames.filter(
-        (g) => !isMysteryGame(g) && g.namespace && g.id,
-      ).length +
+      effectiveGames.currentGames.filter((g) => Boolean(getCheckoutUrl(g)))
+        .length +
       activeMobileGames.reduce(
         (acc, mg) => acc + (mg.iosOffer || mg.androidOffer ? 1 : 0),
         0,
@@ -718,20 +756,6 @@ export default function List({
     );
   };
 
-  const totalFreeNow = effectiveGames.currentGames.length;
-  const isSingleGame =
-    totalFreeNow === 1 && effectiveGames.nextGames.length === 1;
-  const isTwoCurrentGames = totalFreeNow <= 2;
-  const isTwoUpcomingGames = effectiveGames.nextGames.length <= 2;
-
-  const gridClassName = `grid gap-4 ${
-    isSingleGame
-      ? "grid-cols-1 md:grid-cols-2 lg:grid-cols-2"
-      : isTwoCurrentGames && isTwoUpcomingGames
-        ? "grid-cols-1 md:grid-cols-2 lg:grid-cols-2"
-        : "grid-cols-1 md:grid-cols-2 lg:grid-cols-3"
-  }`;
-
   const mobileTabTriggerClass =
     "shrink-0 relative rounded-none py-3 px-3 sm:px-4 after:absolute after:inset-x-0 after:bottom-0 after:h-0.5 data-active:bg-transparent data-active:shadow-none data-active:after:bg-epic-blue text-sm font-medium data-active:text-epic-blue text-muted-foreground inline-flex items-center justify-center gap-2";
 
@@ -994,7 +1018,6 @@ export default function List({
                 games={effectiveGames}
                 activeMobileGames={activeMobileGames}
                 expiredMobileGames={expiredMobileGames}
-                gridClassName={gridClassName}
                 renderGameCard={renderGameCard}
                 renderMobileGameCard={renderMobileGameCard}
                 copiedUrl={copiedUrl}
@@ -1120,7 +1143,7 @@ export default function List({
                 }
               } else {
                 const game = selectedGame as GameItem;
-                isMystery = isMysteryGame(game);
+                isMystery = isMysteryGame(game) && !game.verifiedCheckout;
                 imageUrl = getPreferredGameImageUrl(game) || "";
 
                 const linkMeta = getGameLinkMeta(game);
@@ -1320,26 +1343,10 @@ export default function List({
                               <span>Unable to generate checkout link</span>
                             </div>
                             <p className="text-amber-700 dark:text-amber-300/90 pl-6 leading-normal">
-                              This was a mystery game and cannot automatically
-                              make a checkout link. Checkout links will become
-                              active when the mystery game period is over.
+                              We couldn't verify a free checkout for this game
+                              yet. Check the Epic Games Store for availability.
                             </p>
                           </div>
-
-                          {/* Disabled buttons */}
-                          <Button
-                            disabled
-                            className="w-full flex items-center gap-2 py-6 font-bold"
-                          >
-                            <ShoppingCart className="size-5" /> Claim Game
-                          </Button>
-                          <Button
-                            disabled
-                            variant="outline"
-                            className="w-full flex items-center gap-2 py-6"
-                          >
-                            <Copy className="size-4" /> Checkout Link
-                          </Button>
 
                           {/* Store Page / Launcher buttons */}
                           {(isValidPageSlug && pageSlug) || storeUrl ? (

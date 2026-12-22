@@ -46,7 +46,7 @@ function buildDesktopComponentsV2Card(
       if (normalizedCheckoutLink) {
         return normalizedCheckoutLink;
       }
-      return null;
+      return isCurrent ? getCheckoutUrl(game) : null;
     }
     if (isCurrent) {
       if (isCurrentlyFree(game)) {

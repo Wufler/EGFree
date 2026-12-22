@@ -1,4 +1,4 @@
-const EGDATA_API = "https://api.egdata.app";
+import { fetchEgData } from "./egDataClient";
 
 function getPlatform(tags: EgDataTag[]): "ios" | "android" | null {
   for (const tag of tags) {
@@ -18,9 +18,9 @@ export async function getMobileGame(
   try {
     let offer = initialOffer;
     if (!offer) {
-      const offerRes = await fetch(`${EGDATA_API}/offers/${offerId}`);
+      const offerRes = await fetchEgData(`offers/${offerId}`);
       if (!offerRes.ok) return null;
-      offer = await offerRes.json();
+      offer = (await offerRes.json()).data;
     }
 
     if (!offer) return null;
@@ -28,10 +28,8 @@ export async function getMobileGame(
     const enteredPlatform = getPlatform(offer.tags || []);
 
     const [priceRes, sandboxRes] = await Promise.all([
-      fetch(`${EGDATA_API}/offers/${offerId}/price`),
-      fetch(
-        `${EGDATA_API}/sandboxes/${offer.namespace}/offers?offerType=BASE_GAME`,
-      ),
+      fetchEgData(`offers/${offerId}/price`),
+      fetchEgData(`sandboxes/${offer.namespace}/offers?offerType=BASE_GAME`),
     ]);
 
     let originalPrice = 0;
@@ -40,7 +38,7 @@ export async function getMobileGame(
     let appliedRules: EgDataAppliedRule[] = [];
 
     if (priceRes.ok) {
-      const priceData: EgDataPrice = await priceRes.json();
+      const priceData: EgDataPrice = (await priceRes.json()).data;
       originalPrice = priceData.price.originalPrice;
       currencyCode = priceData.price.currencyCode;
       appliedRules = priceData.appliedRules || [];
@@ -87,8 +85,8 @@ export async function getMobileGame(
     };
 
     if (sandboxRes.ok) {
-      const sandboxData: EgDataSandboxResponse = await sandboxRes.json();
-      for (const item of sandboxData.elements || []) {
+      const { data } = await sandboxRes.json();
+      for (const item of Array.isArray(data) ? data : (data?.elements ?? [])) {
         assignFromOffer(item);
         if (iosOffer && androidOffer) break;
       }
@@ -112,9 +110,9 @@ export async function getMobileGame(
         const siblings = await Promise.all(
           [...siblingIds].map(async (id) => {
             try {
-              const res = await fetch(`${EGDATA_API}/offers/${id}`);
+              const res = await fetchEgData(`offers/${id}`);
               if (!res.ok) return null;
-              return (await res.json()) as EgDataOffer;
+              return (await res.json()).data as EgDataOffer;
             } catch {
               return null;
             }
@@ -156,14 +154,10 @@ export async function getMobileGame(
 
 export async function getMobileGames(): Promise<MobileGameData[]> {
   try {
-    const res = await fetch(`${EGDATA_API}/free-games/mobile?_=${Date.now()}`, {
-      headers: {
-        "Cache-Control": "no-cache, no-store, must-revalidate",
-        Pragma: "no-cache",
-      },
-    });
-    if (!res.ok) return [];
-    const offers: EgDataOffer[] = await res.json();
+    if (!process.env.EGDATA_API_KEY?.trim()) return [];
+    const res = await fetchEgData("free-games/mobile");
+    if (!res.ok) throw new Error(`EGData mobile returned HTTP ${res.status}`);
+    const offers: EgDataOffer[] = (await res.json()).data;
     if (!Array.isArray(offers)) return [];
 
     const results = await Promise.all(

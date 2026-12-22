@@ -1,9 +1,12 @@
 import { buildDiscordMessagePayload } from "@/lib/builder/payload";
+import { isMysteryGame } from "@/lib/builder/shared";
 import { getMobileGames } from "@/lib/EGData";
 import { getEpicFreeGames } from "@/lib/getGames";
 import { getEffectiveGames, getMobileGameKey } from "@/lib/utils";
+import { logger } from "../logger";
 import type { BotPersistentSettings } from "../state";
 import type { CandidateGame } from "../types";
+import { verifyMysteryGames } from "./checkoutLink";
 
 export interface FetchedOffers {
   games: Game;
@@ -119,6 +122,7 @@ export async function fetchCurrentOffers(
     previousUpcomingOfferIds?: string[];
     includeAddOns?: boolean;
     includeMobile?: boolean;
+    resolveCheckouts?: boolean;
   } = {},
 ): Promise<FetchedOffers> {
   const isMobileEnabled = options.includeMobile !== false;
@@ -137,6 +141,16 @@ export async function fetchCurrentOffers(
         (g) => g.offerType !== "ADD_ON",
       ),
     };
+  }
+  // Interactive previews and posts get one attempt. The scheduler retries separately.
+  if (options.resolveCheckouts) {
+    try {
+      await verifyMysteryGames(
+        effectiveGames.currentGames.filter(isMysteryGame),
+      );
+    } catch (error) {
+      logger.warn(`Mystery checkout unavailable: ${error}`);
+    }
   }
   const now = new Date();
 

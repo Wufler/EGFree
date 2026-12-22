@@ -1,5 +1,9 @@
 import { MessageFlags, type ModalSubmitInteraction } from "discord.js";
-import { InvalidLinkError, parseCheckoutLink } from "../services/checkoutLink";
+import {
+  formatCheckoutLink,
+  InvalidLinkError,
+  parseCheckoutLink,
+} from "../services/checkoutLink";
 import {
   canManageSettings,
   sendInteractionResponse,
@@ -57,6 +61,7 @@ export async function handleModalSubmitInteraction(
       return;
     }
 
+    await interaction.deferUpdate();
     setPendingCheckoutLink(guildId, checkoutLink);
 
     const selectedIndices = selParam
@@ -73,6 +78,8 @@ export async function handleModalSubmitInteraction(
       includeUpcoming,
       previousUpcomingOfferIds: prevUpcomingIds,
       includeAddOns,
+      includeMobile: s.includeMobile !== false,
+      resolveCheckouts: !checkoutLink,
     });
 
     const payloadData = buildConfirmationPayload(offers, {
@@ -82,8 +89,6 @@ export async function handleModalSubmitInteraction(
       selectedIndices,
       checkoutLink,
     });
-
-    await interaction.deferUpdate();
 
     if (payloadData.isV2 && payloadData.v2Payload) {
       const url = `https://discord.com/api/v10/webhooks/${credentials.clientId}/${interaction.token}/messages/@original`;
@@ -132,6 +137,7 @@ export async function handleModalSubmitInteraction(
     const offers = await fetchCurrentOffers(prevOfferIds, {
       includeUpcoming: false,
       includeAddOns: s.includeAddOns,
+      resolveCheckouts: !checkoutLink,
     });
 
     const editResult = await scheduler.editBroadcastedOffers(
@@ -142,7 +148,7 @@ export async function handleModalSubmitInteraction(
 
     if (editResult.success) {
       await interaction.editReply(
-        `✅ Successfully updated **${editResult.updatedCount}** announcement message(s)${checkoutLink ? ` with checkout link: \`${checkoutLink}\`` : " to remove custom checkout link"}.`,
+        `✅ Successfully updated **${editResult.updatedCount}** announcement message(s)${checkoutLink ? ` with checkout link:\n${formatCheckoutLink(checkoutLink)}` : " to remove custom checkout link."}`,
       );
     } else {
       await interaction.editReply(
