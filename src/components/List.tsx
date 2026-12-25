@@ -823,7 +823,7 @@ export default function List({
 
   return (
     <div className="w-full min-w-0 flex-1 flex flex-col">
-      <header className="border-b border-gray-200/80 dark:border-white/10 bg-white dark:bg-epic-black sm:px-8 px-4 shrink-0">
+      <header className="relative z-10 border-b border-gray-200/80 dark:border-white/10 bg-white dark:bg-epic-black sm:px-8 px-4 shrink-0">
         <div className="mx-auto flex h-12 sm:h-18 items-center justify-between py-4 sm:py-0 gap-4 md:gap-0">
           <Link
             href="https://store.epicgames.com/free-games"
