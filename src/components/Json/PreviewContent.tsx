@@ -1,8 +1,7 @@
 "use client";
-import { Check, ClipboardCopy, Hammer } from "lucide-react";
-import Link from "next/link";
+import { Check, ClipboardCopy } from "lucide-react";
 import DiscordPreview from "@/components/Json/Embed";
-import { Button, buttonVariants } from "@/components/ui/button";
+import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import Discord from "@/components/ui/discord";
 import { Label } from "@/components/ui/label";
@@ -96,14 +95,6 @@ export default function JsonPreviewContent({
   const activeMobile = parsedMobileGames.filter(
     (g) => !g.promoEndDate || new Date(g.promoEndDate) > new Date(),
   );
-  const builderUrl = `https://builder.wolfey.me/?data=${Buffer.from(
-    JSON.stringify(jsonData),
-  )
-    .toString("base64")
-    .replace(/\+/g, "-")
-    .replace(/\//g, "_")
-    .replace(/=+$/, "")}`;
-
   return (
     <div className="flex flex-col min-h-full w-full">
       {inlineButtons && (
@@ -113,12 +104,12 @@ export default function JsonPreviewContent({
           updateSetting={updateSetting}
           copyToClipboard={copyToClipboard}
           isCopied={isCopied}
-          className="p-3 pt-0 border-b border-border bg-background"
+          className={`p-3 border-b border-border bg-background ${settings.showDiscordPreview ? "" : "pt-0"}`}
         />
       )}
-      <div className="flex-1 p-3 w-full">
+      <div className={`flex-1 w-full ${settings.showDiscordPreview ? "" : "p-3"}`}>
         {settings.showDiscordPreview ? (
-          <div className="w-full rounded-lg overflow-hidden border border-[#d4d7dc] dark:border-[#202225] shadow-xs">
+          <div className="w-full overflow-hidden">
             <DiscordPreview
               games={games}
               settings={settings}
@@ -132,22 +123,6 @@ export default function JsonPreviewContent({
           </pre>
         )}
       </div>
-      {!settings.componentsV2 && (
-        <div className="p-3 border-t border-border bg-background mt-auto">
-          <Link
-            href={builderUrl}
-            target="_blank"
-            className={buttonVariants({
-              variant: "outline",
-              size: "default",
-              className: "w-full",
-            })}
-          >
-            <Hammer className="size-5" />
-            Open in Builder
-          </Link>
-        </div>
-      )}
     </div>
   );
 }

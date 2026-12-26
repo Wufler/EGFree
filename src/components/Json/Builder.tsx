@@ -855,7 +855,7 @@ export default function Json({
                 <TabsContent
                   value="preview"
                   keepMounted
-                  className="flex-1 min-h-0 m-0 p-4 outline-none overflow-y-auto"
+                  className={`flex-1 min-h-0 m-0 outline-none overflow-y-auto ${settings.showDiscordPreview ? "p-0" : "p-4"}`}
                 >
                   <JsonPreviewContent inlineButtons={true} {...previewProps} />
                 </TabsContent>
